@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dead Center</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <main id="game">
+
+        <!-- HUD: sits above the arena. game.js fills in the values. -->
+        <div id="hud">
+            <div id="hearts"></div>
+            <div id="waveText"></div>
+            <div id="powerups"></div>
+            <div id="ammoText"></div>
+        </div>
+
+        <!-- ARENA: the layers inside are stacked on top of each other (see style.css). -->
+        <div id="arena">
+            <div id="decor"></div>   <!-- grass tufts and rocks (added by JS) -->
+            <div id="trees"></div>   <!-- trees (added by JS) -->
+
+            <!-- Everything that moves is drawn on this transparent canvas. -->
+            <canvas id="canvas" width="800" height="600"></canvas>
+
+            <!-- Boss health bar: only visible on wave 10. -->
+            <div id="bossBar" class="hidden">
+                <div id="bossName">THE BRUTE</div>
+                <div id="bossTrack"><div id="bossFill"></div></div>
+            </div>
+
+            <!-- Big center text such as "WAVE 3". -->
+            <div id="banner"></div>
+
+            <!-- Full-arena screens. Only one is visible at a time. -->
+            <div id="startScreen" class="screen">
+                <h1>DEAD CENTER</h1>
+                <p>Survive 10 waves. Something big is waiting in the last one.</p>
+                <ul class="controls">
+                    <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</li>
+                    <li><kbd>Mouse</kbd> Aim</li>
+                    <li><kbd>Hold left click</kbd> Shoot</li>
+                    <li><kbd>R</kbd> Reload</li>
+                </ul>
+                <p class="prompt">Click to start</p>
+            </div>
+
+            <div id="winScreen" class="screen hidden">
+                <h1>YOU SURVIVED</h1>
+                <p>The Brute is down.</p>
+                <p class="killCount"></p>
+                <p class="prompt">Click to play again</p>
+            </div>
+
+            <div id="loseScreen" class="screen hidden">
+                <h1>YOU DIED</h1>
+                <p id="loseWave"></p>
+                <p class="killCount"></p>
+                <p class="prompt">Click to try again</p>
+            </div>
+        </div>
+    </main>
+
+    <script src="game.js"></script>
+</body>
+</html>
