@@ -28,30 +28,66 @@
 
       <div id="banner"></div>
 
+      <!-- Boss fight tips, filled in by game.js -->
+      <div id="hint" class="hidden"></div>
+
+      <!-- Each canvas.portrait is drawn by game.js using the sprite named in data-sprite -->
       <div id="startScreen" class="screen">
-        <h1>DEAD CENTER</h1>
-        <p>Survive 10 waves. Something big is waiting in the last one.</p>
-        <ul class="controls">
-          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</li>
-          <li><kbd>Mouse</kbd> Aim</li>
-          <li><kbd>Hold left click</kbd> Shoot</li>
-          <li><kbd>R</kbd> Reload</li>
-        </ul>
-        <p class="prompt">Click to start</p>
+        <div class="panel">
+          <h1>DEAD CENTER</h1>
+          <div class="portraits">
+            <figure><canvas class="portrait" data-sprite="player"></canvas><figcaption>YOU</figcaption></figure>
+            <figure><canvas class="portrait" data-sprite="zombie"></canvas><figcaption>ZOMBIES</figcaption></figure>
+            <figure><canvas class="portrait" data-sprite="boss"></canvas><figcaption>THE BRUTE</figcaption></figure>
+          </div>
+          <p>Survive 10 waves. Something big is waiting in the last one.</p>
+          <ul class="controls">
+            <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</li>
+            <li><kbd>Mouse</kbd> Aim</li>
+            <li><kbd>Hold left click</kbd> Shoot</li>
+            <li><kbd>R</kbd> Reload</li>
+            <li><kbd>Esc</kbd> Pause</li>
+          </ul>
+          <button id="startButton" class="button">START</button>
+        </div>
       </div>
 
       <div id="winScreen" class="screen hidden">
-        <h1>YOU SURVIVED</h1>
-        <p>The Brute is down.</p>
-        <p class="killCount"></p>
-        <p class="prompt">Click to play again</p>
+        <div class="panel">
+          <h1>YOU SURVIVED</h1>
+          <canvas class="portrait" data-sprite="player"></canvas>
+          <p>The Brute is down.</p>
+          <p class="killCount"></p>
+          <div class="buttons">
+            <button class="button playAgainButton">PLAY AGAIN</button>
+            <button class="button secondary menuButton">MAIN MENU</button>
+          </div>
+        </div>
       </div>
 
       <div id="loseScreen" class="screen hidden">
-        <h1>YOU DIED</h1>
-        <p id="loseWave"></p>
-        <p class="killCount"></p>
-        <p class="prompt">Click to try again</p>
+        <div class="panel">
+          <h1>YOU DIED</h1>
+          <canvas class="portrait" data-sprite="zombie"></canvas>
+          <p id="loseWave"></p>
+          <p class="killCount"></p>
+          <div class="buttons">
+            <button class="button playAgainButton">TRY AGAIN</button>
+            <button class="button secondary menuButton">MAIN MENU</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="pauseScreen" class="screen hidden">
+        <div class="panel">
+          <h1>PAUSED</h1>
+          <div class="pauseButtons">
+            <button id="resumeButton" class="button">RESUME</button>
+            <button id="restartButton" class="button secondary">RESTART</button>
+            <button id="quitButton" class="button secondary">MAIN MENU</button>
+          </div>
+          <p>Press Esc to resume</p>
+        </div>
       </div>
     </div>
   </main>

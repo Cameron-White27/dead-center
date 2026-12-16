@@ -23,6 +23,7 @@ const screens = {
   start: document.getElementById("startScreen"),
   won: document.getElementById("winScreen"),
   lost: document.getElementById("loseScreen"),
+  paused: document.getElementById("pauseScreen"),
 };
 
 // =============================================================
@@ -64,7 +65,15 @@ const minSpawnDelay = 0.35;
 const breakTime = 3; // rest between waves
 
 // Power-ups
-const dropChance = 0.15;
+// Drop chance starts low after each drop and rises with every kill that
+// doesn't drop anything, so long dry spells and big clumps are both rare.
+// Works out to about 18 drops in a full run.
+const baseDropChance = 0.035; // chance on the first kill after a drop
+const dropChancePerKill = 0.014; // added for each kill without a drop
+const maxDropChance = 0.3;
+// How likely each type is compared to the others. chooseDropType also
+// adjusts these based on what the player needs right now.
+const dropWeights = { maxAmmo: 3, health: 2, rapid: 2, piercing: 2 };
 const pickupRadius = 12;
 const pickupLifetime = 12;
 const pickupBlinkTime = 3; // pickups blink during their last few seconds
@@ -185,7 +194,7 @@ const powerupTypes = {
 // Game objects and state
 // =============================================================
 
-// "start", "playing", "won" or "lost"
+// "start", "playing", "paused", "won" or "lost"
 let mode = "start";
 let modeTime = 0; // seconds spent in the current mode
 
@@ -199,6 +208,8 @@ let trees = [];
 let boss = null; // null while there is no boss
 let kills = 0;
 let emergencyAmmoTimer = 0;
+let killsSinceDrop = 0;
+let lastDropType = null; // the same type never drops twice in a row
 
 let wave = {
   number: 1,
@@ -516,9 +527,9 @@ function checkBulletHits(bullet) {
     return;
   }
 
-  // Trees stop every bullet, even piercing ones
+  // Trees stop normal bullets. Piercing rounds go straight through.
   for (const tree of trees) {
-    if (circlesTouch(bullet, tree)) {
+    if (!bullet.piercing && circlesTouch(bullet, tree)) {
       bullet.dead = true;
       spawnParticles(bullet.x, bullet.y, 4, ["#36792d", "#6b4226"], 90);
       return;
@@ -702,11 +713,55 @@ function killZombie(zombie) {
   kills++;
   spawnParticles(zombie.x, zombie.y, 12, ["#8fb573", "#66874f", "#8d1b1d"], 140);
 
+  const dropChance = Math.min(baseDropChance + dropChancePerKill * killsSinceDrop, maxDropChance);
   if (Math.random() < dropChance) {
-    const types = Object.keys(powerupTypes);
-    const type = types[Math.floor(Math.random() * types.length)];
-    spawnPickup(type, zombie.x, zombie.y);
+    killsSinceDrop = 0;
+    spawnPickup(chooseDropType(), zombie.x, zombie.y);
+  } else {
+    killsSinceDrop++;
   }
+}
+
+// Picks a random power-up type, weighted toward what the player needs:
+// - Max Ammo gets likelier as ammo runs low, and never drops above 75% ammo
+// - Health never drops at full health, and is twice as likely on the last heart
+// - The type that dropped last time can't drop again
+function chooseDropType() {
+  const ammoLeft = (player.mag + player.reserve) / (magSize + maxReserve);
+
+  const weights = {
+    maxAmmo: ammoLeft > 0.75 ? 0 : dropWeights.maxAmmo * (1.5 - ammoLeft),
+    health: dropWeights.health,
+    rapid: dropWeights.rapid,
+    piercing: dropWeights.piercing,
+  };
+  if (player.health === playerMaxHealth) {
+    weights.health = 0;
+  } else if (player.health === 1) {
+    weights.health *= 2;
+  }
+  if (lastDropType) {
+    weights[lastDropType] = 0;
+  }
+
+  // Pick a random point along all the weights added together, then find
+  // which type's share that point landed in
+  let total = 0;
+  for (const type in weights) {
+    total += weights[type];
+  }
+  let roll = Math.random() * total;
+  for (const type in weights) {
+    roll -= weights[type];
+    if (roll < 0) {
+      lastDropType = type;
+      return type;
+    }
+  }
+
+  // Only reached through rounding, so fall back to a type that is always allowed
+  lastDropType = "piercing";
+  return "piercing";
 }
 
 // =============================================================
@@ -995,7 +1050,8 @@ function setMode(newMode) {
   }
 }
 
-function startGame() {
+// Clears everything from the last game and puts the trees back
+function resetGame() {
   player = createPlayer();
   zombies = [];
   bullets = [];
@@ -1004,16 +1060,62 @@ function startGame() {
   boss = null;
   kills = 0;
   emergencyAmmoTimer = 0;
+  killsSinceDrop = 0;
+  lastDropType = null;
+  wave.number = 1;
   buildTrees();
+}
+
+function startGame() {
+  resetGame();
   setMode("playing");
   startWave(1);
 }
 
-// Ignores clicks for a moment, otherwise someone who was still clicking to
-// shoot when the game ended would skip straight past the win or lose screen
-function restartGame() {
-  if (modeTime > 0.8) {
-    startGame();
+// Empties the arena and goes back to the start screen
+function showMainMenu() {
+  resetGame();
+  setMode("start");
+}
+
+// Esc and P: pauses a game in progress, or resumes a paused one
+function togglePause() {
+  if (mode === "playing") {
+    setMode("paused");
+  } else if (mode === "paused") {
+    setMode("playing");
+  }
+}
+
+// True once the win or lose screen has been up for a moment. Without this,
+// someone still clicking to shoot when the game ended could hit a button
+// by accident and skip straight past the screen.
+function endScreenReady() {
+  return modeTime > 0.8;
+}
+
+// Draws a sprite into each small canvas.portrait on the menus.
+// data-sprite on the canvas names which sprite to draw.
+function drawPortraits() {
+  for (const portrait of document.querySelectorAll(".portrait")) {
+    const sprite = sprites[portrait.dataset.sprite];
+    const rows = sprite.grid.length;
+    const columns = sprite.grid[0].length;
+    const size = sprite.scale;
+    portrait.width = columns * size;
+    portrait.height = rows * size;
+
+    const portraitCtx = portrait.getContext("2d");
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        const letter = sprite.grid[row][column];
+        if (letter === ".") {
+          continue;
+        }
+        portraitCtx.fillStyle = sprite.palette[letter];
+        portraitCtx.fillRect(column * size, row * size, size, size);
+      }
+    }
   }
 }
 
@@ -1035,6 +1137,11 @@ function endGame(result) {
 // Moves the whole game forward by dt seconds. mode is checked after each
 // part, because the game may have just been won or lost.
 function update(dt) {
+  // Paused: nothing moves, not even particles or screen shake
+  if (mode === "paused") {
+    return;
+  }
+
   modeTime += dt;
   updateEffects(dt);
   if (mode !== "playing") {
@@ -1311,6 +1418,27 @@ function updateHud() {
   if (boss) {
     document.getElementById("bossFill").style.width = (boss.health / bossHealth) * 100 + "%";
   }
+
+  const hint = getBossHint();
+  const hintElement = document.getElementById("hint");
+  setHtml(hintElement, hint);
+  hintElement.classList.toggle("hidden", hint === "");
+}
+
+// Returns a tip that explains how to beat the Brute, matching what it is
+// doing right now. Returns "" once the player has hit the weak spot, since
+// they have figured it out by then.
+function getBossHint() {
+  if (!boss || boss.health < bossHealth) {
+    return "";
+  }
+  if (boss.state === "stunned") {
+    return "It's stunned! Shoot the glowing spot on its back.";
+  }
+  if (trees.length === 0) {
+    return "No trees left! Dodge its charge so it slams into a wall.";
+  }
+  return "Bullets bounce off its armor. Get a tree between you so its charge smashes into it.";
 }
 
 // Returns the HUD label for an active power-up, or "" if it isn't active
@@ -1347,6 +1475,12 @@ document.addEventListener("keydown", function (event) {
   if (key === "r" && mode === "playing") {
     startReload();
   }
+
+  // event.repeat is true for the automatic repeats while a key is held,
+  // so holding the key toggles only once
+  if ((key === "escape" || key === "p") && !event.repeat) {
+    togglePause();
+  }
 });
 
 document.addEventListener("keyup", function (event) {
@@ -1372,17 +1506,43 @@ document.addEventListener("mouseup", function (event) {
 });
 
 // Keyup events are missed while the window is out of focus, so let go of
-// everything to stop the player from moving on their own afterwards
-window.addEventListener("blur", releaseAllInput);
+// everything to stop the player from moving on their own afterwards.
+// A game in progress also pauses, so zombies can't attack while you're away.
+window.addEventListener("blur", function () {
+  releaseAllInput();
+  if (mode === "playing") {
+    setMode("paused");
+  }
+});
 
 // Stop right clicks in the arena from opening the browser menu
 arenaElement.addEventListener("contextmenu", function (event) {
   event.preventDefault();
 });
 
-screens.start.addEventListener("click", startGame);
-screens.won.addEventListener("click", restartGame);
-screens.lost.addEventListener("click", restartGame);
+// Menu buttons
+document.getElementById("startButton").addEventListener("click", startGame);
+
+for (const button of document.querySelectorAll(".playAgainButton")) {
+  button.addEventListener("click", function () {
+    if (endScreenReady()) {
+      startGame();
+    }
+  });
+}
+
+for (const button of document.querySelectorAll(".menuButton")) {
+  button.addEventListener("click", function () {
+    if (endScreenReady()) {
+      showMainMenu();
+    }
+  });
+}
+
+// Pause menu buttons
+document.getElementById("resumeButton").addEventListener("click", togglePause);
+document.getElementById("restartButton").addEventListener("click", startGame);
+document.getElementById("quitButton").addEventListener("click", showMainMenu);
 
 function releaseAllInput() {
   heldKeys.clear();
@@ -1420,4 +1580,5 @@ function gameLoop(time) {
 
 buildDecorations();
 buildTrees();
+drawPortraits();
 requestAnimationFrame(gameLoop);
