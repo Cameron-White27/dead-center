@@ -32,6 +32,15 @@ const screens = {
 
 const maxDeltaTime = 0.05; // longest time step allowed for one frame
 
+// The game is worked out on an 800 x 600 arena, then everything on screen
+// (arena, sprites, HUD and menus) is drawn up to gameScale times bigger.
+// 1 is the original size and 1.25 is 25% bigger. If the window is too
+// small, the game shrinks to fit instead (see fitToWindow).
+const gameScale = 1.25;
+const windowMargin = 16; // space left around the game when it shrinks to fit
+const arenaWidth = 800;
+const arenaHeight = 600;
+
 // Player
 const playerSpeed = 170;
 const playerRadius = 12;
@@ -49,8 +58,13 @@ const bulletRadius = 3;
 
 // Zombies
 const zombieRadius = 12;
-const zombieBaseSpeed = 48; // speed = zombieBaseSpeed + zombieSpeedPerWave * wave
-const zombieSpeedPerWave = 6;
+// Zombie speeds are fractions of playerSpeed, so 0.9 means 90% of the
+// player's speed. They start a little slower and close the gap each wave,
+// but never catch up, so running away always works if you keep moving.
+const zombieStartSpeed = 0.84; // on wave 1
+const zombieSpeedPerWave = 0.01; // added each wave, reaching 0.92 on wave 9
+const zombieSpeedVariety = 0.03; // each zombie is up to this much faster or slower
+const zombieMaxSpeed = 0.95; // no zombie is ever faster than this
 const zombieDamage = 1;
 const spawnOffset = 22; // how far outside the arena they appear
 const minSpawnDistance = 130; // never spawn closer to the player than this
@@ -96,7 +110,7 @@ const weakSpotRadius = 13;
 const weakSpotOffset = 25; // distance from the boss's center to the weak spot
 const minionMax = 4; // regular zombies alive during the fight
 const minionDelay = 3;
-const minionSpeed = 75;
+const minionSpeed = 0.88; // fraction of playerSpeed, like the zombie speeds above
 
 // Trees
 const treeRadius = 20;
@@ -220,14 +234,18 @@ let wave = {
 
 let shake = { time: 0, strength: 0 };
 
+// How much bigger the game is drawn right now: gameScale, or smaller if
+// the window can't fit that. Set by fitToWindow.
+let screenScale = gameScale;
+
 const heldKeys = new Set(); // lowercase names of the keys currently held down
 const mouse = { pageX: 0, pageY: 0, down: false }; // position in the browser window
 
 // Builds a fresh player in the middle of the arena
 function createPlayer() {
   return {
-    x: canvas.width / 2,
-    y: canvas.height / 2,
+    x: arenaWidth / 2,
+    y: arenaHeight / 2,
     radius: playerRadius,
     health: playerMaxHealth,
     aim: { x: 1, y: 0 }, // direction the gun points
@@ -298,8 +316,8 @@ function pushOutOfTrees(thing) {
 }
 
 function keepInsideArena(thing) {
-  thing.x = clamp(thing.x, thing.radius, canvas.width - thing.radius);
-  thing.y = clamp(thing.y, thing.radius, canvas.height - thing.radius);
+  thing.x = clamp(thing.x, thing.radius, arenaWidth - thing.radius);
+  thing.y = clamp(thing.y, thing.radius, arenaHeight - thing.radius);
 }
 
 // Walks toward a target, sliding around trees. Used by zombies and the boss.
@@ -352,8 +370,8 @@ function buildDecorations() {
     const element = document.createElement("div");
     element.className = i < 42 ? "tuft" : "rock";
     // Snapping to multiples of 4 keeps them on the pixel grid
-    element.style.left = Math.round(random(10, canvas.width - 22) / 4) * 4 + "px";
-    element.style.top = Math.round(random(10, canvas.height - 18) / 4) * 4 + "px";
+    element.style.left = Math.round(random(10, arenaWidth - 22) / 4) * 4 + "px";
+    element.style.top = Math.round(random(10, arenaHeight - 18) / 4) * 4 + "px";
     decorElement.appendChild(element);
   }
 }
@@ -522,7 +540,7 @@ function updateBullets(dt) {
 
 function checkBulletHits(bullet) {
   // Left the arena
-  if (bullet.x < 0 || bullet.x > canvas.width || bullet.y < 0 || bullet.y > canvas.height) {
+  if (bullet.x < 0 || bullet.x > arenaWidth || bullet.y < 0 || bullet.y > arenaHeight) {
     bullet.dead = true;
     return;
   }
@@ -607,7 +625,7 @@ function updateWave(dt) {
   if (wave.zombiesToSpawn > 0) {
     wave.spawnTimer -= dt;
     if (wave.spawnTimer <= 0) {
-      spawnZombie(zombieBaseSpeed + zombieSpeedPerWave * wave.number);
+      spawnZombie(zombieStartSpeed + zombieSpeedPerWave * (wave.number - 1));
       wave.zombiesToSpawn--;
       wave.spawnTimer = Math.max(minSpawnDelay, baseSpawnDelay - spawnDelayPerWave * wave.number);
     }
@@ -616,7 +634,8 @@ function updateWave(dt) {
   }
 }
 
-// Adds a zombie just outside the arena, a fair distance from the player
+// Adds a zombie just outside the arena, a fair distance from the player.
+// speed is a fraction of playerSpeed, such as 0.9 for 90%.
 function spawnZombie(speed) {
   // The player can only be near one or two edges, so this finds a good
   // spot very quickly
@@ -625,11 +644,15 @@ function spawnZombie(speed) {
     spot = randomEdgePosition();
   } while (distance(spot, player) < minSpawnDistance);
 
+  // A little variety, but never fast enough to catch a moving player
+  const variety = random(-zombieSpeedVariety, zombieSpeedVariety);
+  const zombieSpeedFraction = Math.min(speed + variety, zombieMaxSpeed);
+
   zombies.push({
     x: spot.x,
     y: spot.y,
     radius: zombieRadius,
-    speed: speed * random(0.9, 1.1), // a little variety
+    speed: playerSpeed * zombieSpeedFraction,
     dead: false,
   });
 }
@@ -638,15 +661,15 @@ function spawnZombie(speed) {
 function randomEdgePosition() {
   const edge = Math.floor(Math.random() * 4);
   if (edge === 0) {
-    return { x: random(0, canvas.width), y: -spawnOffset }; // top
+    return { x: random(0, arenaWidth), y: -spawnOffset }; // top
   }
   if (edge === 1) {
-    return { x: canvas.width + spawnOffset, y: random(0, canvas.height) }; // right
+    return { x: arenaWidth + spawnOffset, y: random(0, arenaHeight) }; // right
   }
   if (edge === 2) {
-    return { x: random(0, canvas.width), y: canvas.height + spawnOffset }; // bottom
+    return { x: random(0, arenaWidth), y: arenaHeight + spawnOffset }; // bottom
   }
-  return { x: -spawnOffset, y: random(0, canvas.height) }; // left
+  return { x: -spawnOffset, y: random(0, arenaHeight) }; // left
 }
 
 function updateZombies(dt) {
@@ -824,7 +847,7 @@ function updateEmergencyAmmo(dt) {
   emergencyAmmoTimer += dt;
   if (emergencyAmmoTimer >= emergencyAmmoDelay) {
     emergencyAmmoTimer = 0;
-    spawnPickup("maxAmmo", random(80, canvas.width - 80), random(80, canvas.height - 80));
+    spawnPickup("maxAmmo", random(80, arenaWidth - 80), random(80, arenaHeight - 80));
   }
 }
 
@@ -842,7 +865,7 @@ function updateEmergencyAmmo(dt) {
 
 function spawnBoss() {
   boss = {
-    x: canvas.width / 2,
+    x: arenaWidth / 2,
     y: -40, // just above the arena
     radius: bossRadius,
     health: bossHealth,
@@ -1101,9 +1124,13 @@ function drawPortraits() {
     const sprite = sprites[portrait.dataset.sprite];
     const rows = sprite.grid.length;
     const columns = sprite.grid[0].length;
-    const size = sprite.scale;
+    const size = getCellSize(sprite);
     portrait.width = columns * size;
     portrait.height = rows * size;
+    // The page zoom makes this screenScale times bigger again, so divide it
+    // back out to show one canvas pixel per screen pixel
+    portrait.style.width = portrait.width / screenScale + "px";
+    portrait.style.height = portrait.height / screenScale + "px";
 
     const portraitCtx = portrait.getContext("2d");
     for (let row = 0; row < rows; row++) {
@@ -1176,7 +1203,10 @@ function update(dt) {
 // Draws the whole frame. The arena behind the canvas is HTML, so the
 // canvas is cleared to transparent first.
 function draw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // Everything below is drawn in arena units, and this scales it up to
+  // fill the bigger canvas
+  ctx.setTransform(canvas.width / arenaWidth, 0, 0, canvas.height / arenaHeight, 0, 0);
+  ctx.clearRect(0, 0, arenaWidth, arenaHeight);
   if (mode === "start") {
     return;
   }
@@ -1207,24 +1237,36 @@ function draw() {
   }
 }
 
-// Draws a sprite centered on (x, y). If solidColor is given, every pixel
-// uses that color instead (used for flashes).
+// Size of one sprite pixel on screen, rounded to whole pixels so every
+// block is the same size and the pixel art stays sharp
+function getCellSize(sprite) {
+  return Math.max(1, Math.round(sprite.scale * screenScale));
+}
+
+// Draws a sprite centered on arena position (x, y). If solidColor is given,
+// every pixel uses that color instead (used for flashes).
 function drawSprite(sprite, x, y, flip = false, solidColor = null) {
   const rows = sprite.grid.length;
   const columns = sprite.grid[0].length;
-  const size = sprite.scale;
-  const left = Math.round(x - (columns * size) / 2);
-  const top = Math.round(y - (rows * size) / 2);
+  const cell = getCellSize(sprite);
+  const width = columns * cell;
+  const height = rows * cell;
+
+  // Draw in screen pixels instead of arena units, so the blocks line up
+  // with the screen's pixels and no thin gaps appear between them
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const left = Math.round(x * screenScale - width / 2);
+  const top = Math.round(y * screenScale - height / 2);
 
   // Image version, once the file has loaded
   if (sprite.image && isLoaded(sprite.image)) {
-    ctx.save();
     ctx.imageSmoothingEnabled = false; // keeps pixel art sharp
-    ctx.translate(left + (columns * size) / 2, top);
+    ctx.translate(left + width / 2, top);
     if (flip) {
       ctx.scale(-1, 1);
     }
-    ctx.drawImage(sprite.image, -(columns * size) / 2, 0, columns * size, rows * size);
+    ctx.drawImage(sprite.image, -width / 2, 0, width, height);
     ctx.restore();
     return;
   }
@@ -1237,9 +1279,10 @@ function drawSprite(sprite, x, y, flip = false, solidColor = null) {
         continue;
       }
       ctx.fillStyle = solidColor || sprite.palette[letter];
-      ctx.fillRect(left + column * size, top + row * size, size, size);
+      ctx.fillRect(left + column * cell, top + row * cell, cell, cell);
     }
   }
+  ctx.restore();
 }
 
 function drawShadow(x, y, width) {
@@ -1549,18 +1592,41 @@ function releaseAllInput() {
   mouse.down = false;
 }
 
-// Converts the mouse from browser-window coordinates to canvas coordinates
+// Converts the mouse from browser-window coordinates to arena coordinates.
+// Dividing by the canvas's size on screen undoes any scaling.
 function getMouseOnCanvas() {
   const rect = canvas.getBoundingClientRect();
   return {
-    x: (mouse.pageX - rect.left) * (canvas.width / rect.width),
-    y: (mouse.pageY - rect.top) * (canvas.height / rect.height),
+    x: (mouse.pageX - rect.left) * (arenaWidth / rect.width),
+    y: (mouse.pageY - rect.top) * (arenaHeight / rect.height),
   };
 }
 
 // =============================================================
 // Start
 // =============================================================
+
+// Sizes the game to gameScale, or smaller if that doesn't fit the window.
+// zoom scales the HTML parts (HUD, arena, trees and menus), and the canvas
+// gets more or fewer pixels to match so it stays sharp instead of stretched.
+function fitToWindow() {
+  const gameElement = document.getElementById("game");
+
+  // Measure the game at its original size, then work out how much it can
+  // grow before it no longer fits across or down
+  gameElement.style.zoom = 1;
+  const rect = gameElement.getBoundingClientRect();
+  const fitAcross = (window.innerWidth - windowMargin) / rect.width;
+  const fitDown = (window.innerHeight - windowMargin) / rect.height;
+  screenScale = Math.min(gameScale, fitAcross, fitDown);
+
+  gameElement.style.zoom = screenScale;
+  canvas.width = Math.round(arenaWidth * screenScale);
+  canvas.height = Math.round(arenaHeight * screenScale);
+  drawPortraits(); // the portraits' pixel size depends on screenScale too
+}
+
+window.addEventListener("resize", fitToWindow);
 
 let lastTime = 0;
 
@@ -1578,7 +1644,7 @@ function gameLoop(time) {
   requestAnimationFrame(gameLoop);
 }
 
+fitToWindow();
 buildDecorations();
 buildTrees();
-drawPortraits();
 requestAnimationFrame(gameLoop);

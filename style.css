@@ -180,9 +180,13 @@ body {
 
 /* Canvas, banner and boss bar */
 
+/* The width and height are needed: without them a canvas takes its size
+   from its pixel count, which game.js changes to keep it sharp when scaled */
 #canvas {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   z-index: 1;
   image-rendering: pixelated;
 }
