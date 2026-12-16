@@ -1,229 +1,315 @@
-/* ==========================================================================
-   DEAD CENTER - styles
-   1. Page and HUD   2. Arena terrain   3. Decorations   4. Trees
-   5. Canvas, banner, boss bar          6. Start / win / lose screens
-   ========================================================================== */
-
-/* ---------- 1. Page and HUD ---------- */
-
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 
 body {
-    margin: 0;
-    min-height: 100vh;
-    display: flex;
-    background: #15120f;
-    color: #f0e6d2;
-    font-family: "Courier New", Courier, monospace;
-    font-weight: bold;
-    user-select: none;          /* stops text being highlighted while shooting */
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  background-color: #15120f;
+  color: #f0e6d2;
+  font-family: "Courier New", Courier, monospace;
+  font-weight: bold;
+  user-select: none; /* stops text being highlighted while shooting */
 }
 
-/* margin:auto inside a flex parent centers the game in both directions,
-   and still lets you scroll if the window is shorter than the game. */
-#game { margin: auto; }
+/* margin: auto inside a flex parent centers the game in both directions,
+   and still lets you scroll if the window is shorter than the game */
+#game {
+  margin: auto;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* HUD */
 
 #hud {
-    display: grid;
-    grid-template-columns: 110px 130px 1fr 130px;
-    align-items: center;
-    height: 40px;
-    padding: 0 12px;
-    font-size: 18px;
+  display: grid;
+  grid-template-columns: 110px 130px 1fr 130px;
+  align-items: center;
+  height: 40px;
+  padding: 0 12px;
+  font-size: 18px;
 }
 
-#hearts { font-size: 26px; line-height: 1; letter-spacing: 3px; }
-.heart { color: #e5383b; }
-.heart.empty { color: #463c35; }
+#hearts {
+  font-size: 26px;
+  line-height: 1;
+  letter-spacing: 3px;
+}
 
-#ammoText { text-align: right; }
-#ammoText.reloading { color: #ffb703; }
+.heart {
+  color: #e5383b;
+}
 
-#powerups { display: flex; justify-content: center; gap: 8px; font-size: 14px; }
-.powerup { padding: 3px 8px; color: #15120f; }
+.heart.empty {
+  color: #463c35;
+}
 
-.hidden { display: none !important; }
+#ammoText {
+  text-align: right;
+}
 
-/* ---------- 2. Arena terrain ---------- */
+#ammoText.reloading {
+  color: #ffb703;
+}
+
+#powerups {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.powerup {
+  padding: 3px 8px;
+  color: #15120f;
+}
+
+/* Arena */
 
 #arena {
-    position: relative;
-    /* content-box = the border is added OUTSIDE the 800x600 play area */
-    box-sizing: content-box;
-    width: 800px;
-    height: 600px;
-    overflow: hidden;
-    border: 10px solid #3a2416;
-    cursor: crosshair;
+  position: relative;
+  /* content-box adds the border outside the 800x600 play area */
+  box-sizing: content-box;
+  width: 800px;
+  height: 600px;
+  overflow: hidden;
+  border: 10px solid #3a2416;
+  cursor: crosshair;
 
-    /* Backgrounds are layered: the first one listed is on top. */
-    background:
-        /* Dirt clearing: hard color steps keep it looking like pixel art */
-        radial-gradient(ellipse 190px 140px at center,
-            #94703f 0 55%,
-            #866338 55% 78%,
-            rgba(122, 90, 50, 0.75) 78% 90%,
-            rgba(122, 90, 50, 0.35) 90% 100%,
-            transparent 100%),
-        /* Checkered grass: each 64px square holds a 2x2 set of 32px tiles */
-        repeating-conic-gradient(#5b8f3d 0% 25%, #528437 0% 50%) 0 0 / 64px 64px;
+  /* Backgrounds are layered: the first one listed is on top.
+     The dirt clearing uses hard color steps so it looks like pixel art.
+     The checkered grass is 64px squares, each holding 2x2 tiles of 32px. */
+  background:
+    radial-gradient(ellipse 190px 140px at center,
+      #94703f 0 55%,
+      #866338 55% 78%,
+      rgba(122, 90, 50, 0.75) 78% 90%,
+      rgba(122, 90, 50, 0.35) 90% 100%,
+      transparent 100%),
+    repeating-conic-gradient(#5b8f3d 0% 25%, #528437 0% 50%) 0 0 / 64px 64px;
 }
 
-/* ---------- 3. Decorations (JS picks random positions) ---------- */
+/* Decorations: game.js picks their positions */
 
-#decor, #trees { position: absolute; inset: 0; }
+#decor,
+#trees {
+  position: absolute;
+  inset: 0;
+}
 
-.tuft, .rock { position: absolute; }
+.tuft,
+.rock {
+  position: absolute;
+}
 
-/* One small block, copied with box-shadow to make a little tuft of grass */
+/* One small block, copied with box-shadow to make a tuft of grass */
 .tuft {
-    width: 4px;
-    height: 8px;
-    background: #79b150;
-    box-shadow: -4px -4px 0 #79b150, 4px -4px 0 #6aa045, 8px 0 0 #6aa045;
+  width: 4px;
+  height: 8px;
+  background-color: #79b150;
+  box-shadow: -4px -4px 0 #79b150, 4px -4px 0 #6aa045, 8px 0 0 #6aa045;
 }
 
 .rock {
-    width: 12px;
-    height: 8px;
-    background: #9a978f;
-    box-shadow: 0 -4px 0 -2px #b8b5ac, 0 4px 0 #6b6861, 4px 2px 0 #7f7c75;
+  width: 12px;
+  height: 8px;
+  background-color: #9a978f;
+  box-shadow: 0 -4px 0 -2px #b8b5ac, 0 4px 0 #6b6861, 4px 2px 0 #7f7c75;
 }
 
-/* ---------- 4. Trees ---------- */
-
-/* The middle of this 64x64 box is the tree's x, y position in game.js. */
+/* Trees: the middle of this 64x64 box is the tree's x, y position in game.js.
+   The background is the shadow on the ground. */
 .tree {
-    position: absolute;
-    width: 64px;
-    height: 64px;
-    margin: -32px 0 0 -32px;
-    /* shadow on the ground */
-    background: radial-gradient(ellipse 26px 9px at 50% 86%,
-        rgba(0, 0, 0, 0.35) 95%, transparent 100%);
+  position: absolute;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  background: radial-gradient(ellipse 26px 9px at 50% 86%, rgba(0, 0, 0, 0.35) 95%, transparent 100%);
 }
 
 /* Trunk */
 .tree::before {
-    content: "";
-    position: absolute;
-    left: 26px;
-    top: 36px;
-    width: 12px;
-    height: 24px;
-    background: #6b4226;
-    box-shadow: inset -4px 0 0 #4e2f1a;
+  content: "";
+  position: absolute;
+  left: 26px;
+  top: 36px;
+  width: 12px;
+  height: 24px;
+  background-color: #6b4226;
+  box-shadow: inset -4px 0 0 #4e2f1a;
 }
 
-/* Leafy canopy: one square plus 4 smaller copies = a blocky circle.
+/* Leafy canopy: one square plus 4 smaller copies makes a blocky circle.
    The thin gradients are single-color blocks used as leaf highlights. */
 .tree::after {
-    content: "";
-    position: absolute;
-    left: 14px;
-    top: 8px;
-    width: 36px;
-    height: 36px;
-    background:
-        linear-gradient(#5fae45, #5fae45) 8px 4px / 8px 4px no-repeat,
-        linear-gradient(#5fae45, #5fae45) 4px 8px / 4px 8px no-repeat,
-        linear-gradient(#4c9a39, #4c9a39) 20px 12px / 8px 4px no-repeat,
-        linear-gradient(#25591f, #25591f) 12px 24px / 8px 4px no-repeat,
-        linear-gradient(#25591f, #25591f) 24px 20px / 4px 8px no-repeat,
-        #36792d;
-    box-shadow:
-        0 -12px 0 -4px #43913a,
-        -12px 0 0 -4px #36792d,
-        12px 0 0 -4px #2b6624,
-        0 12px 0 -4px #25591f;
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: 8px;
+  width: 36px;
+  height: 36px;
+  background:
+    linear-gradient(#5fae45, #5fae45) 8px 4px / 8px 4px no-repeat,
+    linear-gradient(#5fae45, #5fae45) 4px 8px / 4px 8px no-repeat,
+    linear-gradient(#4c9a39, #4c9a39) 20px 12px / 8px 4px no-repeat,
+    linear-gradient(#25591f, #25591f) 12px 24px / 8px 4px no-repeat,
+    linear-gradient(#25591f, #25591f) 24px 20px / 4px 8px no-repeat,
+    #36792d;
+  box-shadow:
+    0 -12px 0 -4px #43913a,
+    -12px 0 0 -4px #36792d,
+    12px 0 0 -4px #2b6624,
+    0 12px 0 -4px #25591f;
 }
 
-/* Added by JS when the Brute runs into a tree */
-.tree.smashed { animation: smash 0.7s ease-out forwards; }
+/* Added by game.js when the Brute runs into a tree */
+.tree.smashed {
+  animation: smash 0.7s ease-out forwards;
+}
 
 @keyframes smash {
-    to { transform: rotate(95deg) scale(0.6); opacity: 0; }
+  to {
+    transform: rotate(95deg) scale(0.6);
+    opacity: 0;
+  }
 }
 
-/* ---------- 5. Canvas, banner, boss bar ---------- */
+/* Canvas, banner and boss bar */
 
 #canvas {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    image-rendering: pixelated;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  image-rendering: pixelated;
 }
 
 #banner {
-    position: absolute;
-    inset: 150px 0 auto;
-    z-index: 2;
-    text-align: center;
-    font-size: 56px;
-    text-shadow: 4px 4px 0 #15120f;
-    opacity: 0;
-    pointer-events: none;
+  position: absolute;
+  inset: 150px 0 auto;
+  z-index: 2;
+  text-align: center;
+  font-size: 56px;
+  text-shadow: 4px 4px 0 #15120f;
+  opacity: 0;
+  pointer-events: none;
 }
 
-#banner.show { animation: banner 1.8s ease-out; }
+#banner.show {
+  animation: banner 1.8s ease-out;
+}
 
 @keyframes banner {
-    0%   { opacity: 0; transform: scale(1.5); }
-    12%  { opacity: 1; transform: scale(1); }
-    75%  { opacity: 1; }
-    100% { opacity: 0; }
+  0% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+  12% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 #bossBar {
-    position: absolute;
-    top: 10px;
-    left: 150px;
-    width: 500px;
-    z-index: 2;
-    text-align: center;
-    pointer-events: none;
+  position: absolute;
+  top: 10px;
+  left: 150px;
+  width: 500px;
+  z-index: 2;
+  text-align: center;
+  pointer-events: none;
 }
 
-#bossName { font-size: 16px; letter-spacing: 4px; text-shadow: 2px 2px 0 #15120f; }
-#bossTrack { height: 16px; margin-top: 3px; border: 3px solid #15120f; background: #463c35; }
-#bossFill { height: 100%; width: 100%; background: #c1121f; transition: width 0.15s; }
+#bossName {
+  font-size: 16px;
+  letter-spacing: 4px;
+  text-shadow: 2px 2px 0 #15120f;
+}
 
-/* ---------- 6. Start / win / lose screens ---------- */
+#bossTrack {
+  height: 16px;
+  margin-top: 3px;
+  border: 3px solid #15120f;
+  background-color: #463c35;
+}
+
+#bossFill {
+  height: 100%;
+  width: 100%;
+  background-color: #c1121f;
+  transition: width 0.15s;
+}
+
+/* Start, win and lose screens */
 
 .screen {
-    position: absolute;
-    inset: 0;
-    z-index: 3;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    background: rgba(21, 18, 15, 0.82);
-    text-align: center;
-    cursor: pointer;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background-color: rgba(21, 18, 15, 0.82);
+  text-align: center;
+  cursor: pointer;
 }
 
-.screen h1 { margin: 0; font-size: 72px; color: #e5383b; text-shadow: 5px 5px 0 #15120f; }
-.screen p { margin: 0; font-size: 18px; }
-#winScreen h1 { color: #ffb703; }
+.screen h1 {
+  margin: 0;
+  font-size: 72px;
+  color: #e5383b;
+  text-shadow: 5px 5px 0 #15120f;
+}
 
-.controls { list-style: none; margin: 14px 0; padding: 0; text-align: left; line-height: 2.2; }
+.screen p {
+  margin: 0;
+  font-size: 18px;
+}
+
+#winScreen h1 {
+  color: #ffb703;
+}
+
+.controls {
+  list-style: none;
+  margin: 14px 0;
+  padding: 0;
+  text-align: left;
+  line-height: 2.2;
+}
 
 kbd {
-    margin-right: 5px;
-    padding: 3px 8px;
-    background: #f0e6d2;
-    color: #15120f;
-    font: inherit;
-    box-shadow: 0 3px 0 #8c8271;
+  margin-right: 5px;
+  padding: 3px 8px;
+  background-color: #f0e6d2;
+  color: #15120f;
+  font: inherit;
+  box-shadow: 0 3px 0 #8c8271;
 }
 
 .screen .prompt {
-    margin-top: 12px;
-    font-size: 24px;
-    color: #ffb703;
-    animation: blink 1.2s ease-in-out infinite alternate;
+  margin-top: 12px;
+  font-size: 24px;
+  color: #ffb703;
+  animation: blink 1.2s ease-in-out infinite alternate;
 }
 
-@keyframes blink { from { opacity: 1; } to { opacity: 0.4; } }
+@keyframes blink {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.4;
+  }
+}
