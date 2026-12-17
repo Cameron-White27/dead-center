@@ -45,7 +45,7 @@ const arenaHeight = 600;
 const playerSpeed = 180;
 const playerRadius = 12;
 const playerMaxHealth = 3;
-const invulnerableTime = 1; // safe time after being hit
+const invulnerableTime = 1.5; // safe time after being hit
 
 // Gun
 const magSize = 8;
@@ -77,10 +77,12 @@ const baseSpawnDelay = 1.5; // delay = baseSpawnDelay - spawnDelayPerWave * wave
 const spawnDelayPerWave = 0.12;
 const minSpawnDelay = 0.35;
 const breakTime = 3; // rest between waves
+const maxZombiesAlive = 8; // the rest of the wave waits until some are killed
 // From this wave on, waves are eased a little more each wave: fewer zombies
 // than normal, spawning more slowly. Difficulty still rises every wave.
-const lateWaveStart = 7;
-const lateWaveEasing = 0.8; // on the last wave before the boss: 20% fewer zombies, 20% slower spawns
+const lateWaveStart = 5;
+const lateWaveEasing = 0.7; // on the last wave before the boss: 30% fewer zombies, 30% slower spawns
+const healOnWaveClear = 1; // hearts given back after clearing a wave
 
 // Power-ups
 // Drop chance starts low after each drop and rises with every kill that
@@ -736,7 +738,7 @@ function updateWave(dt) {
   // Normal wave: spawn zombies one at a time
   if (wave.zombiesToSpawn > 0) {
     wave.spawnTimer -= dt;
-    if (wave.spawnTimer <= 0) {
+    if (wave.spawnTimer <= 0 && zombies.length < maxZombiesAlive) {
       spawnZombie(zombieStartSpeed + zombieSpeedPerWave * (wave.number - 1));
       wave.zombiesToSpawn--;
       let delay = Math.max(minSpawnDelay, baseSpawnDelay - spawnDelayPerWave * wave.number);
@@ -744,6 +746,11 @@ function updateWave(dt) {
     }
   } else if (zombies.length === 0) {
     wave.breakTimer = breakTime; // wave cleared
+    if (healOnWaveClear > 0 && player.health < playerMaxHealth) {
+      player.health = Math.min(playerMaxHealth, player.health + healOnWaveClear);
+      showBanner("+" + healOnWaveClear + " HEART", powerupTypes.health.color);
+      playSound(sounds.healthPickup);
+    }
   }
 }
 
