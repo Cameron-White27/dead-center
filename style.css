@@ -35,17 +35,14 @@ body {
 }
 
 #hearts {
-  font-size: 26px;
-  line-height: 1;
-  letter-spacing: 3px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
 }
 
+/* The heart images are twice this size so they stay sharp when scaled */
 .heart {
-  color: #e5383b;
-}
-
-.heart.empty {
-  color: #463c35;
+  width: 16px;
 }
 
 #ammoText {
@@ -79,18 +76,8 @@ body {
   overflow: hidden;
   border: 10px solid #3a2416;
   cursor: crosshair;
-
-  /* Backgrounds are layered: the first one listed is on top.
-     The dirt clearing uses hard color steps so it looks like pixel art.
-     The checkered grass is 64px squares, each holding 2x2 tiles of 32px. */
-  background:
-    radial-gradient(ellipse 190px 140px at center,
-      #94703f 0 55%,
-      #866338 55% 78%,
-      rgba(122, 90, 50, 0.75) 78% 90%,
-      rgba(122, 90, 50, 0.35) 90% 100%,
-      transparent 100%),
-    repeating-conic-gradient(#5b8f3d 0% 25%, #528437 0% 50%) 0 0 / 64px 64px;
+  /* Checkered grass with the dirt clearing in the middle */
+  background: url("assets/sprites/Ground.png");
 }
 
 /* Decorations: game.js picks their positions */
@@ -101,69 +88,37 @@ body {
   inset: 0;
 }
 
+/* pixelated keeps the blocky pixel art sharp when the game is scaled up */
 .tuft,
 .rock {
   position: absolute;
+  image-rendering: pixelated;
 }
 
-/* One small block, copied with box-shadow to make a tuft of grass */
+/* The negative margins line the images up with the positions game.js
+   gives them, since each image has a little extra around its edges */
 .tuft {
-  width: 4px;
-  height: 8px;
-  background-color: #79b150;
-  box-shadow: -4px -4px 0 #79b150, 4px -4px 0 #6aa045, 8px 0 0 #6aa045;
+  width: 16px;
+  height: 12px;
+  margin: -4px 0 0 -4px;
+  background: url("assets/sprites/Tuft.png");
 }
 
 .rock {
-  width: 12px;
-  height: 8px;
-  background-color: #9a978f;
-  box-shadow: 0 -4px 0 -2px #b8b5ac, 0 4px 0 #6b6861, 4px 2px 0 #7f7c75;
+  width: 16px;
+  height: 14px;
+  margin: -2px 0 0 0;
+  background: url("assets/sprites/Rock.png");
 }
 
 /* Trees: the middle of this 64x64 box is the tree's x, y position in game.js.
-   The background is the shadow on the ground. */
+   The image is 4 times bigger, shrunk to fit, so it stays smooth when scaled. */
 .tree {
   position: absolute;
   width: 64px;
   height: 64px;
   margin: -32px 0 0 -32px;
-  background: radial-gradient(ellipse 26px 9px at 50% 86%, rgba(0, 0, 0, 0.35) 95%, transparent 100%);
-}
-
-/* Trunk */
-.tree::before {
-  content: "";
-  position: absolute;
-  left: 26px;
-  top: 36px;
-  width: 12px;
-  height: 24px;
-  background-color: #6b4226;
-  box-shadow: inset -4px 0 0 #4e2f1a;
-}
-
-/* Leafy canopy: one square plus 4 smaller copies makes a blocky circle.
-   The thin gradients are single-color blocks used as leaf highlights. */
-.tree::after {
-  content: "";
-  position: absolute;
-  left: 14px;
-  top: 8px;
-  width: 36px;
-  height: 36px;
-  background:
-    linear-gradient(#5fae45, #5fae45) 8px 4px / 8px 4px no-repeat,
-    linear-gradient(#5fae45, #5fae45) 4px 8px / 4px 8px no-repeat,
-    linear-gradient(#4c9a39, #4c9a39) 20px 12px / 8px 4px no-repeat,
-    linear-gradient(#25591f, #25591f) 12px 24px / 8px 4px no-repeat,
-    linear-gradient(#25591f, #25591f) 24px 20px / 4px 8px no-repeat,
-    #36792d;
-  box-shadow:
-    0 -12px 0 -4px #43913a,
-    -12px 0 0 -4px #36792d,
-    12px 0 0 -4px #2b6624,
-    0 12px 0 -4px #25591f;
+  background: url("assets/sprites/Tree.png") 0 0 / 100% 100%;
 }
 
 /* Added by game.js when the Brute runs into a tree */

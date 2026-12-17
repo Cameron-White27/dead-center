@@ -123,67 +123,8 @@ const treePositions = [
 ];
 
 // =============================================================
-// Sprites and power-up types
+// Sprites
 // =============================================================
-
-// Each letter in a grid is one pixel. The palette says what color it is,
-// and "." means transparent. All sprites face right and are flipped to
-// face left.
-//
-// To use an image file instead, set image, for example:
-//   image: loadImage("player.png"),
-// It is drawn at the same size as the grid version (grid size x scale).
-const sprites = {
-  player: {
-    image: null,
-    scale: 4,
-    palette: { H: "#2b3a67", S: "#f0c08a", K: "#1b1b1e", B: "#3d8bd4", D: "#2a6aa8", P: "#4a4e57" },
-    grid: [
-      "..HHHH..",
-      ".HHHHHHH",
-      ".HSSKSK.",
-      ".SSSSSS.",
-      "..BBBB..",
-      ".SBBBDS.",
-      "..PPPP..",
-      "..K..K..",
-    ],
-  },
-  zombie: {
-    image: null,
-    scale: 4,
-    palette: { G: "#a3c585", D: "#66874f", R: "#d62828", T: "#6d4c5b", U: "#523845", K: "#2e2430" },
-    grid: [
-      "..GGGG..",
-      ".DGGGGG.",
-      ".DGRGRG.",
-      ".DGGKKG.",
-      "..TTTGGG",
-      "..UTTT..",
-      "..UTTGGG",
-      "..K..K..",
-    ],
-  },
-  boss: {
-    image: null,
-    scale: 6,
-    palette: { A: "#7d8597", L: "#aab2c4", D: "#4a5061", G: "#7a9c5c", R: "#ff2e2e", W: "#f0e6d2", T: "#4b3a35", K: "#221c1c" },
-    grid: [
-      "....LLLL....",
-      "...LAAAAA...",
-      "...AGRGRA...",
-      "...GGGGGG...",
-      ".LLAGWWGALL.",
-      "LAAAADDAAAAA",
-      "AADLAAAAADAA",
-      "GG.AAAAAA.GG",
-      "GG.ADAADA.GG",
-      "GG.TTTTTT.GG",
-      "...TT..TT...",
-      "..KKK..KKK..",
-    ],
-  },
-};
 
 function loadImage(src) {
   const image = new Image();
@@ -196,13 +137,153 @@ function isLoaded(image) {
   return image.complete && image.naturalWidth > 0;
 }
 
-// The four power-ups. letter is what is drawn on the pickup.
-const powerupTypes = {
-  maxAmmo: { name: "MAX AMMO", letter: "A", color: "#ffd166" },
-  health: { name: "HEALTH PACK", letter: "+", color: "#ff7b7b" },
-  rapid: { name: "RAPID FIRE", letter: "R", color: "#ff9f1c" },
-  piercing: { name: "PIERCING ROUNDS", letter: "P", color: "#6fd6ff" },
+// Characters face right in their images and are flipped to face left.
+// scale is how many arena pixels each image pixel covers, so the player's
+// 8 x 8 image is drawn 32 x 32. To use different art, replace the image
+// and change scale so it comes out the size you want.
+const sprites = {
+  player: { image: loadImage("assets/sprites/Player.png"), scale: 4 },
+  zombie: { image: loadImage("assets/sprites/Zombie.png"), scale: 4 },
+  boss: { image: loadImage("assets/sprites/Brute.png"), scale: 6 },
 };
+
+// The gun is drawn on its own so it can rotate to follow the mouse
+const gunImage = loadImage("assets/sprites/Gun.png");
+const muzzleFlashImage = loadImage("assets/sprites/Muzzle_Flash.png");
+
+// The menu portraits are drawn once, so draw them again when each
+// character image finishes loading
+for (const name in sprites) {
+  sprites[name].image.addEventListener("load", drawPortraits);
+}
+
+// =============================================================
+// Sounds
+// =============================================================
+
+// Sounds play at the volume they were saved at in the file
+const sounds = {
+  // One of these is picked at random each time, for variety.
+  // Add more files to the list to get even more variety.
+  groans: [
+    new Audio("assets/sounds/Zombie_Groan.m4a"),
+    new Audio("assets/sounds/Zombie_Groan2.m4a"),
+  ],
+  zombieDies: new Audio("assets/sounds/Zombie_Dies.wav"),
+  takeDamage: new Audio("assets/sounds/Take_Damage.wav"),
+  gunshot: new Audio("assets/sounds/Gunshot.wav"),
+  reload: new Audio("assets/sounds/Reload_Gun.wav"),
+  collectPowerup: new Audio("assets/sounds/Collect_Powerup.wav"),
+  bruteGroan: new Audio("assets/sounds/Brute_Groan.wav"),
+  bruteStunned: new Audio("assets/sounds/Brute_Stunned.wav"),
+  bruteDies: new Audio("assets/sounds/Brute_Dies.wav"),
+  bruteChargeUp: new Audio("assets/sounds/Brute_Charge_Up.wav"),
+  bruteCrash: new Audio("assets/sounds/Brute_Crash.wav"),
+  // Bullets bouncing off the Brute's armor. One is picked at random.
+  metalHits: [
+    new Audio("assets/sounds/Bullet_Hits_Metal1.wav"),
+    new Audio("assets/sounds/Bullet_Hits_Metal2.wav"),
+    new Audio("assets/sounds/Bullet_Hits_Metal3.wav"),
+  ],
+  emptyMag: new Audio("assets/sounds/Empty_Mag.wav"),
+  healthPickup: new Audio("assets/sounds/Health_Pickup.wav"),
+  roundStart: new Audio("assets/sounds/Round_Start.wav"),
+  gameWin: new Audio("assets/sounds/Game_Win.wav"),
+  uiClick: new Audio("assets/sounds/UI_Click.wav"),
+};
+
+// Music loops forever. Only one track plays at a time (see updateMusic).
+const music = {
+  menu: new Audio("assets/sounds/Menu_Loop.mp3"),
+  game: new Audio("assets/sounds/Music_Loop.wav"),
+};
+music.menu.loop = true;
+music.game.loop = true;
+
+// The stunned sound is longer than the stun, so it is kept here to be
+// stopped early if the Brute dies or the game ends
+let bruteStunnedSound = null;
+
+// Zombies groan every so often while any are around
+const groanMinDelay = 3; // seconds
+const groanMaxDelay = 7;
+
+// Seconds between the Brute's death and the win jingle, so the two sounds
+// don't play on top of each other
+const winJingleDelay = 1.2;
+
+// The Brute groans on its own timer while it is alive
+const bruteGroanMinDelay = 4; // seconds
+const bruteGroanMaxDelay = 8;
+
+// Plays a copy of the sound, so several can overlap. Without the copy, a
+// quick second kill would cut off the first kill's sound. Returns the copy
+// so it can be stopped early with stopSound.
+function playSound(sound) {
+  const copy = sound.cloneNode();
+  // play() fails if the file is missing or the browser blocks audio. The
+  // game should keep going silently, so the error is ignored.
+  copy.play().catch(function () {});
+  return copy;
+}
+
+// Stops a sound that playSound started. Does nothing if it is null.
+function stopSound(sound) {
+  if (sound) {
+    sound.pause();
+  }
+}
+
+// Stops the stunned sound if it is still playing
+function stopBruteStunnedSound() {
+  stopSound(bruteStunnedSound);
+  bruteStunnedSound = null;
+}
+
+// Plays one sound picked at random from a list
+function playRandomSound(soundList) {
+  const sound = soundList[Math.floor(Math.random() * soundList.length)];
+  playSound(sound);
+}
+
+// Plays the music that matches the current mode and pauses the rest:
+// menu music on the start screen, game music while playing, and none
+// while paused or on the win and lose screens. Pausing keeps the game
+// music's place, so it carries on from the same spot when you resume.
+function updateMusic() {
+  let wanted = null;
+  if (mode === "start") {
+    wanted = music.menu;
+  } else if (mode === "playing") {
+    wanted = music.game;
+  }
+
+  for (const name in music) {
+    if (music[name] !== wanted) {
+      music[name].pause();
+    }
+  }
+  if (wanted && wanted.paused) {
+    // Browsers block audio until the player clicks or presses a key, so
+    // this can fail on page load. The listener at the bottom of the file
+    // tries again after the first click.
+    wanted.play().catch(function () {});
+  }
+}
+
+// =============================================================
+// Power-up types
+// =============================================================
+
+// The four power-ups. image is the pickup on the ground, and color is used
+// for the banner and the HUD timer.
+const powerupTypes = {
+  maxAmmo: { name: "MAX AMMO", color: "#ffd166", image: loadImage("assets/sprites/Pickup_Max_Ammo.png") },
+  health: { name: "HEALTH PACK", color: "#ff7b7b", image: loadImage("assets/sprites/Pickup_Health.png") },
+  rapid: { name: "RAPID FIRE", color: "#ff9f1c", image: loadImage("assets/sprites/Pickup_Rapid_Fire.png") },
+  piercing: { name: "PIERCING ROUNDS", color: "#6fd6ff", image: loadImage("assets/sprites/Pickup_Piercing.png") },
+};
+const pickupSize = 26; // pickups are drawn this many arena pixels across
 
 // =============================================================
 // Game objects and state
@@ -211,6 +292,7 @@ const powerupTypes = {
 // "start", "playing", "paused", "won" or "lost"
 let mode = "start";
 let modeTime = 0; // seconds spent in the current mode
+let previousModeTime = 0; // modeTime on the frame before, for timed events
 
 // These are all reset by startGame
 let player = createPlayer();
@@ -224,6 +306,8 @@ let kills = 0;
 let emergencyAmmoTimer = 0;
 let killsSinceDrop = 0;
 let lastDropType = null; // the same type never drops twice in a row
+let groanTimer = 0; // seconds until the next zombie groan
+let bruteGroanTimer = 0; // seconds until the next Brute groan
 
 let wave = {
   number: 1,
@@ -459,6 +543,12 @@ function tryToShoot() {
     return;
   }
   if (!rapid && !hasAmmo) {
+    // Completely out of bullets: click at the normal fire rate. No click
+    // while reloading, since more bullets are on the way.
+    if (player.mag + player.reserve === 0) {
+      playSound(sounds.emptyMag);
+      player.fireTimer = fireDelay;
+    }
     return;
   }
 
@@ -467,6 +557,7 @@ function tryToShoot() {
   }
   player.fireTimer = rapid ? rapidFireDelay : fireDelay;
   player.flashTimer = 0.05;
+  playSound(sounds.gunshot);
 
   // Bullets start at the player's center (not the end of the gun) so they
   // can't skip over a zombie that is right on top of the player
@@ -487,6 +578,7 @@ function startReload() {
     return;
   }
   player.reloadTimer = reloadTime;
+  playSound(sounds.reload);
 }
 
 // Moves bullets from the reserve into the mag
@@ -505,6 +597,7 @@ function hurtPlayer(damage) {
 
   player.health = Math.max(0, player.health - damage);
   player.invulnerableTimer = invulnerableTime;
+  playSound(sounds.takeDamage);
   spawnParticles(player.x, player.y, 12, ["#e5383b", "#8d1b1d"], 150);
   shakeScreen(0.25, 6);
 
@@ -562,9 +655,10 @@ function checkBulletHits(bullet) {
       hurtBoss(bullet);
       return;
     }
-    // Bounced off the armor: just a spark
+    // Bounced off the armor: just a spark and a clang
     if (circlesTouch(bullet, boss)) {
       bullet.dead = true;
+      playRandomSound(sounds.metalHits);
       spawnParticles(bullet.x, bullet.y, 5, ["#fff3b0", "#ffd166", "#ffffff"], 180);
       return;
     }
@@ -598,6 +692,7 @@ function startWave(number) {
     wave.spawnTimer = 1; // short pause so the banner can be read
   }
   showBanner("WAVE " + number);
+  playSound(sounds.roundStart);
 }
 
 // Spawns zombies, then rests and starts the next wave once they are gone
@@ -698,6 +793,27 @@ function updateZombies(dt) {
   }
 }
 
+// Plays groans at random intervals: zombie groans while any zombies are
+// alive, and Brute groans while the Brute is alive
+function updateGroans(dt) {
+  if (zombies.length > 0) {
+    groanTimer -= dt;
+    if (groanTimer <= 0) {
+      playRandomSound(sounds.groans);
+      groanTimer = random(groanMinDelay, groanMaxDelay);
+    }
+  }
+
+  // The Brute stays quiet while stunned, so it doesn't talk over its stunned sound
+  if (boss && boss.state !== "stunned") {
+    bruteGroanTimer -= dt;
+    if (bruteGroanTimer <= 0) {
+      playSound(sounds.bruteGroan);
+      bruteGroanTimer = random(bruteGroanMinDelay, bruteGroanMaxDelay);
+    }
+  }
+}
+
 // Pushes two overlapping zombies away from each other
 function pushApart(a, b) {
   const overlap = a.radius + b.radius - distance(a, b);
@@ -734,6 +850,7 @@ function pushZombieOffBoss(zombie) {
 function killZombie(zombie) {
   zombie.dead = true;
   kills++;
+  playSound(sounds.zombieDies);
   spawnParticles(zombie.x, zombie.y, 12, ["#8fb573", "#66874f", "#8d1b1d"], 140);
 
   const dropChance = Math.min(baseDropChance + dropChancePerKill * killsSinceDrop, maxDropChance);
@@ -832,6 +949,11 @@ function collectPickup(type) {
     player.piercingTimer = powerupDuration;
   }
   showBanner(powerupTypes[type].name, powerupTypes[type].color);
+  if (type === "health") {
+    playSound(sounds.healthPickup);
+  } else {
+    playSound(sounds.collectPowerup);
+  }
 }
 
 // With no bullets you can't kill zombies, and with no kills nothing drops.
@@ -877,9 +999,17 @@ function spawnBoss() {
   };
 }
 
+// Switches the boss to a new state. Being stunned has its own sound.
 function setBossState(state) {
   boss.state = state;
   boss.stateTime = 0;
+
+  if (state === "windup") {
+    playSound(sounds.bruteChargeUp); // the warning before a charge
+  }
+  if (state === "stunned") {
+    bruteStunnedSound = playSound(sounds.bruteStunned);
+  }
 }
 
 // Runs the boss's current state for one frame
@@ -954,6 +1084,7 @@ function updateBossCharge(dt) {
 
     if (bossHitWall()) {
       shakeScreen(0.2, 5);
+      playSound(sounds.bruteCrash);
       setBossState(trees.length === 0 ? "stunned" : "recover");
       return;
     }
@@ -991,6 +1122,8 @@ function hurtBoss(bullet) {
 
   if (boss.health <= 0) {
     kills++;
+    stopBruteStunnedSound();
+    playSound(sounds.bruteDies);
     spawnParticles(boss.x, boss.y, 60, ["#7d8597", "#7a9c5c", "#8d1b1d"], 260);
     shakeScreen(0.6, 10);
     boss = null;
@@ -1071,6 +1204,7 @@ function setMode(newMode) {
   for (const name in screens) {
     screens[name].classList.toggle("hidden", name !== newMode);
   }
+  updateMusic();
 }
 
 // Clears everything from the last game and puts the trees back
@@ -1085,12 +1219,16 @@ function resetGame() {
   emergencyAmmoTimer = 0;
   killsSinceDrop = 0;
   lastDropType = null;
+  groanTimer = random(groanMinDelay, groanMaxDelay);
+  bruteGroanTimer = random(bruteGroanMinDelay, bruteGroanMaxDelay);
+  stopBruteStunnedSound();
   wave.number = 1;
   buildTrees();
 }
 
 function startGame() {
   resetGame();
+  music.game.currentTime = 0; // a new game starts its music from the top
   setMode("playing");
   startWave(1);
 }
@@ -1098,6 +1236,7 @@ function startGame() {
 // Empties the arena and goes back to the start screen
 function showMainMenu() {
   resetGame();
+  music.menu.currentTime = 0;
   setMode("start");
 }
 
@@ -1122,27 +1261,21 @@ function endScreenReady() {
 function drawPortraits() {
   for (const portrait of document.querySelectorAll(".portrait")) {
     const sprite = sprites[portrait.dataset.sprite];
-    const rows = sprite.grid.length;
-    const columns = sprite.grid[0].length;
-    const size = getCellSize(sprite);
-    portrait.width = columns * size;
-    portrait.height = rows * size;
+    if (!isLoaded(sprite.image)) {
+      continue; // drawn when the image finishes loading instead
+    }
+
+    const pixel = getPixelSize(sprite);
+    portrait.width = Math.round(sprite.image.width * pixel);
+    portrait.height = Math.round(sprite.image.height * pixel);
     // The page zoom makes this screenScale times bigger again, so divide it
     // back out to show one canvas pixel per screen pixel
     portrait.style.width = portrait.width / screenScale + "px";
     portrait.style.height = portrait.height / screenScale + "px";
 
     const portraitCtx = portrait.getContext("2d");
-    for (let row = 0; row < rows; row++) {
-      for (let column = 0; column < columns; column++) {
-        const letter = sprite.grid[row][column];
-        if (letter === ".") {
-          continue;
-        }
-        portraitCtx.fillStyle = sprite.palette[letter];
-        portraitCtx.fillRect(column * size, row * size, size, size);
-      }
-    }
+    portraitCtx.imageSmoothingEnabled = false; // keeps pixel art sharp
+    portraitCtx.drawImage(sprite.image, 0, 0, portrait.width, portrait.height);
   }
 }
 
@@ -1157,6 +1290,15 @@ function endGame(result) {
   setMode(result);
 }
 
+// Plays the win jingle once the win screen has been up for winJingleDelay
+// seconds. Leaving the win screen before then means it never plays.
+function updateWinJingle() {
+  const justPassedDelay = modeTime >= winJingleDelay && previousModeTime < winJingleDelay;
+  if (mode === "won" && justPassedDelay) {
+    playSound(sounds.gameWin);
+  }
+}
+
 // =============================================================
 // Update
 // =============================================================
@@ -1169,7 +1311,9 @@ function update(dt) {
     return;
   }
 
+  previousModeTime = modeTime;
   modeTime += dt;
+  updateWinJingle();
   updateEffects(dt);
   if (mode !== "playing") {
     return;
@@ -1186,6 +1330,7 @@ function update(dt) {
   if (mode !== "playing") {
     return;
   }
+  updateGroans(dt);
 
   updateBoss(dt);
   if (mode !== "playing") {
@@ -1237,50 +1382,63 @@ function draw() {
   }
 }
 
-// Size of one sprite pixel on screen, rounded to whole pixels so every
-// block is the same size and the pixel art stays sharp
-function getCellSize(sprite) {
-  return Math.max(1, Math.round(sprite.scale * screenScale));
+// Size of one image pixel on screen. For small pixel art it is rounded to
+// whole screen pixels, so every block is the same size and stays sharp.
+function getPixelSize(sprite) {
+  const exact = sprite.scale * screenScale;
+  if (exact < 1) {
+    return exact; // big, detailed images are just shrunk to fit
+  }
+  return Math.round(exact);
 }
 
-// Draws a sprite centered on arena position (x, y). If solidColor is given,
-// every pixel uses that color instead (used for flashes).
-function drawSprite(sprite, x, y, flip = false, solidColor = null) {
-  const rows = sprite.grid.length;
-  const columns = sprite.grid[0].length;
-  const cell = getCellSize(sprite);
-  const width = columns * cell;
-  const height = rows * cell;
+// Returns a copy of an image with every pixel filled in one color, keeping
+// its shape. Used for the Brute's white hit flash and red wind-up glow.
+// Each copy is made once and kept in tintedImages to reuse.
+const tintedImages = new Map();
+function getTintedImage(image, color) {
+  const key = image.src + color;
+  if (!tintedImages.has(key)) {
+    const copy = document.createElement("canvas");
+    copy.width = image.width;
+    copy.height = image.height;
+    const copyCtx = copy.getContext("2d");
+    copyCtx.drawImage(image, 0, 0);
+    // "source-in" paints only where the image already has pixels
+    copyCtx.globalCompositeOperation = "source-in";
+    copyCtx.fillStyle = color;
+    copyCtx.fillRect(0, 0, copy.width, copy.height);
+    tintedImages.set(key, copy);
+  }
+  return tintedImages.get(key);
+}
 
-  // Draw in screen pixels instead of arena units, so the blocks line up
-  // with the screen's pixels and no thin gaps appear between them
+// Draws a sprite centered on arena position (x, y), flipped to face left if
+// flip is true. If tint is given, the sprite is drawn in that one color.
+function drawSprite(sprite, x, y, flip = false, tint = null) {
+  if (!isLoaded(sprite.image)) {
+    return; // still loading
+  }
+  const image = tint ? getTintedImage(sprite.image, tint) : sprite.image;
+  const pixel = getPixelSize(sprite);
+  const width = Math.round(sprite.image.width * pixel);
+  const height = Math.round(sprite.image.height * pixel);
+
+  // Draw in screen pixels instead of arena units, so the image's pixels
+  // line up with the screen's pixels and stay sharp
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
   const left = Math.round(x * screenScale - width / 2);
   const top = Math.round(y * screenScale - height / 2);
 
-  // Image version, once the file has loaded
-  if (sprite.image && isLoaded(sprite.image)) {
-    ctx.imageSmoothingEnabled = false; // keeps pixel art sharp
-    ctx.translate(left + width / 2, top);
-    if (flip) {
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(sprite.image, -width / 2, 0, width, height);
-    ctx.restore();
-    return;
-  }
-
-  // Grid version: one fillRect per letter
-  for (let row = 0; row < rows; row++) {
-    for (let column = 0; column < columns; column++) {
-      const letter = sprite.grid[row][flip ? columns - 1 - column : column];
-      if (letter === ".") {
-        continue;
-      }
-      ctx.fillStyle = solidColor || sprite.palette[letter];
-      ctx.fillRect(left + column * cell, top + row * cell, cell, cell);
-    }
+  if (flip) {
+    // Mirror around the sprite's left edge, then draw it back into place
+    ctx.translate(left + width, top);
+    ctx.scale(-1, 1);
+    ctx.drawImage(image, 0, 0, width, height);
+  } else {
+    ctx.drawImage(image, left, top, width, height);
   }
   ctx.restore();
 }
@@ -1305,11 +1463,11 @@ function drawPlayer() {
   ctx.save();
   ctx.translate(player.x, player.y + 5);
   ctx.rotate(Math.atan2(player.aim.y, player.aim.x));
-  ctx.fillStyle = "#1b1b1e";
-  ctx.fillRect(6, -3, 16, 5);
-  if (player.flashTimer > 0) {
-    ctx.fillStyle = "#ffe9a0";
-    ctx.fillRect(22, -5, 9, 9);
+  if (isLoaded(gunImage)) {
+    ctx.drawImage(gunImage, 6, -3, 16, 5);
+  }
+  if (player.flashTimer > 0 && isLoaded(muzzleFlashImage)) {
+    ctx.drawImage(muzzleFlashImage, 22, -5, 9, 9);
   }
   ctx.restore();
 }
@@ -1336,14 +1494,13 @@ function drawPickup(pickup) {
     return;
   }
 
-  const info = powerupTypes[pickup.type];
+  const image = powerupTypes[pickup.type].image;
+  if (!isLoaded(image)) {
+    return;
+  }
   const x = Math.round(pickup.x);
   const y = Math.round(pickup.y + Math.sin(pickup.timeLeft * 4) * 2);
-  ctx.fillStyle = "#15120f";
-  ctx.fillRect(x - 13, y - 13, 26, 26);
-  ctx.fillStyle = info.color;
-  ctx.fillRect(x - 10, y - 10, 20, 20);
-  drawText(info.letter, x, y + 1, 18, "#15120f");
+  ctx.drawImage(image, x - pickupSize / 2, y - pickupSize / 2, pickupSize, pickupSize);
 }
 
 // Draws text centered on (x, y)
@@ -1443,8 +1600,8 @@ function drawStars() {
 function updateHud() {
   let hearts = "";
   for (let i = 0; i < playerMaxHealth; i++) {
-    const empty = i < player.health ? "" : " empty";
-    hearts += '<span class="heart' + empty + '">&#9829;</span>';
+    const file = i < player.health ? "Heart.png" : "Heart_Empty.png";
+    hearts += '<img class="heart" src="assets/sprites/' + file + '" alt="">';
   }
   setHtml(document.getElementById("hearts"), hearts);
   setHtml(document.getElementById("waveText"), "Wave " + wave.number + "/" + totalWaves);
@@ -1582,6 +1739,19 @@ for (const button of document.querySelectorAll(".menuButton")) {
   });
 }
 
+// Every menu button clicks when pressed
+for (const button of document.querySelectorAll(".button")) {
+  button.addEventListener("click", function () {
+    playSound(sounds.uiClick);
+  });
+}
+
+// Browsers block audio until the player first clicks or presses a key, so
+// the menu music can't start on page load. This starts it on that first
+// click or key press instead. once: true removes the listener afterwards.
+document.addEventListener("pointerdown", updateMusic, { once: true });
+document.addEventListener("keydown", updateMusic, { once: true });
+
 // Pause menu buttons
 document.getElementById("resumeButton").addEventListener("click", togglePause);
 document.getElementById("restartButton").addEventListener("click", startGame);
@@ -1647,4 +1817,5 @@ function gameLoop(time) {
 fitToWindow();
 buildDecorations();
 buildTrees();
+updateMusic();
 requestAnimationFrame(gameLoop);
