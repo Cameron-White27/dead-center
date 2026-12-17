@@ -7,6 +7,25 @@
 // =============================================================
 
 // =============================================================
+// FUTURE PLAN
+//
+// Comments starting with "PLAN" describe features that are not built
+// yet, in plain English. Each one sits next to the part of the game it
+// would change. Search for "PLAN" to find them all.
+//
+// Build them in this order, since each step builds on the one before it:
+//   1. Zombie health, knockback and screen shake
+//   2. New zombie types (basic and runners die in 1 hit, others 2-4)
+//   3. Melee slash (white slice in front of the player)
+//   4. Dash
+//   5. Combo score
+//   6. Perk choice between waves
+//   7. Gun upgrades (rare drop, permanent)
+//   8. Levels (beat wave 10, move on to a harder level, keep perks/gun)
+//   9. New bosses (one per level, still to be designed)
+// =============================================================
+
+// =============================================================
 // Page elements
 // =============================================================
 
@@ -25,6 +44,9 @@ const screens = {
   lost: document.getElementById("loseScreen"),
   paused: document.getElementById("pauseScreen"),
 };
+// PLAN (perks, levels): two new screens are needed. One shows the three
+// perk cards after each wave. The other says the level is complete after
+// a level's boss is beaten, before the next level starts.
 
 // =============================================================
 // Settings
@@ -56,6 +78,33 @@ const reloadTime = 1.1;
 const bulletSpeed = 620;
 const bulletRadius = 3;
 
+// PLAN (gun upgrades): instead of one gun, there is a list of guns that
+// get better in order. The player starts with the first one, and each rare
+// upgrade drop moves them up to the next one for good, even into later
+// levels. The guns are:
+// - Pistol: the starting gun, 8 bullets per magazine, normal fire rate.
+// - SMG: fires very quickly, 24 bullets per magazine, slightly inaccurate.
+// - Shotgun: fires 5 pellets in a spread, slow to fire, 6 shells per
+//   magazine. Great up close.
+// - Rifle: each shot does double damage and goes through zombies, 10
+//   bullets per magazine.
+// The upgrade drop is very rare, but gets a little more likely with every
+// kill that doesn't drop one, the same way the power-ups work. That way
+// most runs still see at least one. Each gun needs its own picture and
+// gunshot sound.
+
+// PLAN (melee): right click swings a quick slash in front of the player.
+// It reaches a short distance and covers a wide cone in the direction the
+// player is aiming. It does one damage, so it kills basic zombies and
+// runners in one hit. There is a short wait (about half a second) before
+// it can be used again. A white slice appears for a split second to show
+// where it hit.
+
+// PLAN (dash): pressing Space gives a very short, fast burst of movement.
+// The player can't be hurt during it, which makes it the main way out of
+// a crowd. There is a wait of about a second and a half before the next
+// dash.
+
 // Zombies
 const zombieRadius = 12;
 // Zombie speeds are fractions of playerSpeed, so 0.9 means 90% of the
@@ -68,6 +117,23 @@ const zombieMaxSpeed = 0.89; // no zombie is ever faster than this
 const zombieDamage = 1;
 const spawnOffset = 22; // how far outside the arena they appear
 const minSpawnDistance = 130; // never spawn closer to the player than this
+
+// PLAN (zombie types): there will be several kinds of zombie, each with
+// its own picture, toughness and speed:
+// - Basic: the current zombie. Dies in one hit.
+// - Runner: dies in one hit. Walks at normal speed, then sprints faster
+//   than the player for about a second, then slows down to rest.
+// - Exploder: takes three hits. Explodes when it dies or when it reaches
+//   the player, hurting the player and other zombies nearby.
+// - Tank: takes four hits and walks slowly. It pushes other zombies out of
+//   its way.
+// Basic zombies and runners always die in one hit. Every other type takes
+// two to four. Tougher zombies get knocked back a little when hit, except
+// the tank, which is too heavy to push.
+// Later levels add tougher versions of these with a different colour and
+// one change each, like a runner that takes two hits or an exploder with
+// a bigger blast. Each new type first appears on a set wave, with a hint
+// that explains it, like the boss hints.
 
 // Waves
 const totalWaves = 10; // the last wave is the boss fight
@@ -83,6 +149,43 @@ const maxZombiesAlive = 8; // the rest of the wave waits until some are killed
 const lateWaveStart = 5;
 const lateWaveEasing = 0.7; // on the last wave before the boss: 30% fewer zombies, 30% slower spawns
 const healOnWaveClear = 1; // hearts given back after clearing a wave
+
+// PLAN (combo score): every kill is worth points. Tougher zombies are
+// worth more, and the boss is worth the most. Kills made quickly one after
+// another build a combo. Every five kills in a row raises the points
+// multiplier by one, up to five times. The combo ends if two seconds pass
+// without a kill, or if the player gets hit.
+// Reward: the higher the multiplier, the faster the gun fires, about 6%
+// faster per step, up to about 24% faster at the top. This rewards keeping
+// a combo going.
+
+// PLAN (perks): after each wave, the player picks one of three random
+// perks. Perks stack and last for the whole run, even into later levels.
+// A perk that has been picked the most times allowed stops showing up.
+// - Thick Skin: one extra heart (up to twice).
+// - Quick Hands: reload 20% faster (up to three times).
+// - Deep Pockets: four more bullets per magazine (up to three times).
+// - Fleet Foot: move 8% faster (up to twice).
+// - Sharp Edge: the melee slash reaches further and recovers faster (up
+//   to twice).
+// - Second Wind: the dash recovers a quarter faster (up to twice).
+// - Scavenger: power-ups drop 20% more often (up to twice).
+// - Combo King: one extra second to keep a combo going (up to twice).
+// For perks to work, the player's health, reload speed, magazine size and
+// movement speed need to belong to the player, so they can change during
+// a run, instead of being fixed settings.
+
+// PLAN (levels): beating the boss on wave 10 moves the player on to the
+// next level instead of ending the game. Each level has its own map,
+// obstacles, boss and mix of zombies, and is harder than the one before,
+// with more zombies that spawn faster.
+// - Level 1, The Forest: the current map and the Brute. Basic zombies at
+//   first, then runners join, then the occasional tank.
+// - Level 2, The Graveyard: gravestones instead of trees, a new boss, and
+//   tougher zombie versions mixed in from the first wave.
+// - More levels can follow the same pattern.
+// Each wave of a level says roughly how often each zombie type appears,
+// for example "mostly basic zombies with a few runners".
 
 // Power-ups
 // Drop chance starts low after each drop and rises with every kill that
@@ -147,6 +250,13 @@ function isLoaded(image) {
 // scale is how many arena pixels each image pixel covers, so the player's
 // 8 x 8 image is drawn 32 x 32. To use different art, replace the image
 // and change scale so it comes out the size you want.
+//
+// PLAN: pictures still needed for the future features:
+// - Runner, Tank and Exploder, plus coloured versions for later levels
+// - SMG, Shotgun and Rifle, and a gun upgrade pickup
+// - Perk card icons
+// - Ground and obstacle pictures for each new level
+// - A picture for each new boss
 const sprites = {
   player: { image: loadImage("assets/sprites/Player.png"), scale: 4 },
   zombie: { image: loadImage("assets/sprites/Zombie.png"), scale: 4 },
@@ -168,6 +278,13 @@ for (const name in sprites) {
 // =============================================================
 
 // Sounds play at the volume they were saved at in the file
+//
+// PLAN: sounds still needed for the future features:
+// - Melee swing and melee hit, dash
+// - Runner sprint, tank groan and death, explosion
+// - SMG, Shotgun and Rifle shots, gun upgrade pickup
+// - Perk card select, level complete, new boss sounds
+// - Still missing from before: a weak-spot hit and a game-over sound
 const sounds = {
   // One of these is picked at random each time, for variety.
   // Add more files to the list to get even more variety.
@@ -483,6 +600,18 @@ function smashTree(tree) {
 // Player
 // =============================================================
 
+// PLAN (dash and melee): how they work each frame.
+// Dash: when Space is pressed and the dash is ready, the player shoots off
+// in the direction they are moving, or the way they are aiming if they are
+// standing still. For that split second they move much faster than normal
+// and leave a faint trail behind them. Trees and the arena edge still stop
+// them. Then the dash needs time to recover before it can be used again.
+// Melee: when the right mouse button is pressed and the slash is ready,
+// every zombie that is both close enough and inside the cone in front of
+// the player takes one damage and gets knocked back. The swing sound plays
+// and the white slice is shown. The boss's weak spot can be hit the same
+// way.
+
 // Moves, aims, reloads and shoots for one frame
 function updatePlayer(dt) {
   // Count every timer down toward 0
@@ -540,6 +669,18 @@ function updatePlayer(dt) {
   }
 }
 
+// PLAN (gun upgrades): shooting uses whatever gun the player has. The
+// shotgun fires several pellets at once, spread out a little. Each gun has
+// its own fire rate, damage, magazine size and sound. The Piercing Rounds
+// and Rapid Fire power-ups still work with every gun.
+// PLAN (combo reward): while a combo is going, the gun fires faster: about
+// 6% faster for each step of the multiplier, up to 24%. As soon as the
+// combo ends, the gun goes back to its normal speed. The HUD shows the
+// bonus next to the combo, like "+24% FIRE RATE".
+// Picking up a gun upgrade switches to the next gun, fills up its ammo,
+// shows a big "NEW GUN" banner with its name and gives a small screen
+// shake.
+
 // Fires a bullet if the gun is ready. Rapid Fire never needs ammo.
 function tryToShoot() {
   const rapid = player.rapidTimer > 0;
@@ -594,6 +735,9 @@ function finishReload() {
   player.reserve -= amount;
   player.reloadTimer = 0;
 }
+
+// PLAN (dash, combo): the player can't be hurt while dashing, and getting
+// hit ends the current combo. The screen shake when hit stays.
 
 // Takes health away unless the player is still safe from the last hit
 function hurtPlayer(damage) {
@@ -670,6 +814,9 @@ function checkBulletHits(bullet) {
     }
   }
 
+  // PLAN (zombie health): instead of killing a zombie straight away, a
+  // bullet takes away some of its health. That way tougher zombies need
+  // more than one hit.
   for (const zombie of zombies) {
     if (!zombie.dead && circlesTouch(bullet, zombie)) {
       killZombie(zombie);
@@ -695,6 +842,10 @@ function getWaveEasing(number) {
   let progress = (number - lateWaveStart + 1) / (lastWave - lateWaveStart + 1);
   return 1 - (1 - lateWaveEasing) * Math.min(progress, 1);
 }
+
+// PLAN (levels): the number of zombies and how fast they spawn also
+// depend on the current level, so each level is harder than the last. The
+// boss wave brings out that level's own boss.
 
 // Sets up a wave: the boss on the last wave, zombies on the others
 function startWave(number) {
@@ -745,6 +896,10 @@ function updateWave(dt) {
       wave.spawnTimer = delay / getWaveEasing(wave.number);
     }
   } else if (zombies.length === 0) {
+    // PLAN (perks): when a wave is cleared, the game pauses and shows three
+    // different random perks to choose from. Clicking one gives the player
+    // that perk, then the game carries on with the normal break before the
+    // next wave.
     wave.breakTimer = breakTime; // wave cleared
     if (healOnWaveClear > 0 && player.health < playerMaxHealth) {
       player.health = Math.min(playerMaxHealth, player.health + healOnWaveClear);
@@ -753,6 +908,11 @@ function updateWave(dt) {
     }
   }
 }
+
+// PLAN (zombie types): each new zombie is created as one of the zombie
+// types, and takes its toughness, speed and picture from that type. Which
+// type appears is picked at random, using how common each type is meant to
+// be on the current wave.
 
 // Adds a zombie just outside the arena, a fair distance from the player.
 // speed is a fraction of playerSpeed, such as 0.9 for 90%.
@@ -791,6 +951,16 @@ function randomEdgePosition() {
   }
   return { x: -spawnOffset, y: random(0, arenaHeight) }; // left
 }
+
+// PLAN (knockback and zombie types): changes to how zombies move.
+// Knockback: a hit pushes a tough zombie back the way the shot was going,
+// and the push fades out quickly. A zombie that is hit but not killed
+// flashes white for a moment so the player knows the hit landed.
+// Runners switch back and forth between sprinting and resting.
+// Tanks push other zombies aside instead of being pushed by them.
+// Exploders blow up when they reach the player. The explosion shakes the
+// screen, hurts the player if they are close, and damages and pushes away
+// any other zombies nearby.
 
 function updateZombies(dt) {
   for (const zombie of zombies) {
@@ -869,6 +1039,18 @@ function pushZombieOffBoss(zombie) {
   zombie.x += away.x * overlap;
   zombie.y += away.y * overlap;
 }
+
+// PLAN (combo, tanks, gun drops, exploders): extra things that happen
+// when a zombie dies:
+// - The combo goes up by one and its countdown starts again. Points are
+//   added based on the zombie type and the current multiplier, and the
+//   points float up from where it died.
+// - A tank dying shakes the screen.
+// - An exploder dying explodes.
+// - There is a small chance of the rare gun upgrade dropping, separate
+//   from the normal power-up drops, unless the player already has the
+//   best gun.
+// If two seconds pass without a kill, the combo ends.
 
 // Only marks the zombie as dead. Removing items from an array while a loop
 // is going through it causes bugs, so update removes them afterwards.
@@ -1009,6 +1191,33 @@ function updateEmergencyAmmo(dt) {
 //                                      \--hit a wall-------------> recover -> chase
 //
 // If no trees are left, hitting a wall stuns it too.
+
+// PLAN (new bosses): each level ends with its own boss. Every boss works
+// like the Brute: it moves through a set of stages, like chasing, warning
+// the player, attacking and being stunned, and it has a weak point or rule
+// that teaches the player how to beat it. The Brute stays as the first
+// level's boss. Each new boss has its own health, picture, stages and
+// hints, and the boss health bar fills based on that boss's health.
+//
+// Boss design template (copy this for each new boss):
+//   Name:
+//   Level:
+//   Look:              what it looks like
+//   Health:
+//   Movement:          how it gets around the arena
+//   Attacks:           each attack, and the warning the player gets first
+//   Weak point / rule: how the player damages it (like the Brute's back while stunned)
+//   Stages:            the order it moves between them
+//   Minions:           which zombies appear during the fight, if any
+//   Screen shake on:   which moments
+//   Sounds needed:
+//   Hint text:         what the hint box says to teach the fight
+//
+// Questions that help when designing one:
+//   What does this boss test the player on?
+//   How does the player know an attack is coming?
+//   What is the safe way to deal damage, and what is the risky way?
+//   How does it use the level's obstacles?
 
 function spawnBoss() {
   boss = {
@@ -1152,6 +1361,14 @@ function hurtBoss(bullet) {
     spawnParticles(boss.x, boss.y, 60, ["#7d8597", "#7a9c5c", "#8d1b1d"], 260);
     shakeScreen(0.6, 10);
     boss = null;
+    // PLAN (levels, combo): beating the boss adds its points to the score.
+    // Then, if there is another level, a "level complete" screen shows the
+    // score so far and the next level starts. Only beating the last level
+    // wins the game.
+    // Starting the next level clears away all zombies, bullets and pickups,
+    // builds the new map with its own ground and obstacles, and refills the
+    // player's health. The player keeps their perks, gun, score and best
+    // combo.
     endGame("won");
   }
 }
@@ -1248,6 +1465,9 @@ function resetGame() {
   bruteGroanTimer = random(bruteGroanMinDelay, bruteGroanMaxDelay);
   stopBruteStunnedSound();
   wave.number = 1;
+  // PLAN: starting a brand-new run also resets everything that carries
+  // between levels: back to level 1, no score, no combo, no perks and the
+  // starting gun.
   buildTrees();
 }
 
@@ -1303,6 +1523,10 @@ function drawPortraits() {
     portraitCtx.drawImage(sprite.image, 0, 0, portrait.width, portrait.height);
   }
 }
+
+// PLAN (levels, combo): the end screens also show the level reached, the
+// score and the best combo, for example "You made it to level 2, wave 4
+// of 10" and "Score: 12,450, Best combo: 23".
 
 // Fills in the end screen text and shows it. result is "won" or "lost".
 function endGame(result) {
@@ -1473,6 +1697,14 @@ function drawShadow(x, y, width) {
   ctx.fillRect(Math.round(x - width / 2), Math.round(y - 3), width, 6);
 }
 
+// PLAN (melee, gun upgrades): drawing changes for the player.
+// The gun picture changes to match the current gun.
+// The melee slash shows as a thick white curved slice in front of the
+// player, in the direction they were aiming. It fades out over a split
+// second.
+// While dashing, the player is drawn slightly see-through with a short
+// trail behind them.
+
 // Draws the player and their gun. The player blinks after being hit by
 // skipping every other tenth of a second.
 function drawPlayer() {
@@ -1497,6 +1729,9 @@ function drawPlayer() {
   ctx.restore();
 }
 
+// PLAN (zombie types): each zombie is drawn with its own type's picture.
+// A zombie that has just been hit but not killed flashes white. Tougher
+// versions on later levels are drawn in a different colour.
 function drawZombie(zombie) {
   drawShadow(zombie.x, zombie.y + 16, 24);
   drawSprite(sprites.zombie, zombie.x, zombie.y, player.x < zombie.x);
@@ -1621,6 +1856,14 @@ function drawStars() {
 // HUD
 // =============================================================
 
+// PLAN: new things on the HUD:
+// - The hearts grow when the player picks Thick Skin.
+// - The level shows next to the wave, like "Level 2 - Wave 4/10".
+// - The score, and the combo and multiplier while a combo is going.
+// - The current gun's name next to the ammo.
+// - A small bar showing when the dash is ready again.
+// - A hint the first time each new zombie type appears.
+
 // Fills in the hearts, wave, ammo, power-up timers and boss bar
 function updateHud() {
   let hearts = "";
@@ -1701,6 +1944,9 @@ document.addEventListener("keydown", function (event) {
     startReload();
   }
 
+  // PLAN (dash): pressing Space during play dashes. Holding it down only
+  // dashes once. The controls list on the start screen gets "Space: Dash".
+
   // event.repeat is true for the automatic repeats while a key is held,
   // so holding the key toggles only once
   if ((key === "escape" || key === "p") && !event.repeat) {
@@ -1722,6 +1968,9 @@ document.addEventListener("mousedown", function (event) {
   if (event.button === 0 && mode === "playing") {
     mouse.down = true;
   }
+  // PLAN (melee): pressing the right mouse button during play swings the
+  // melee slash. The controls list on the start screen gets "Right click:
+  // Melee".
 });
 
 document.addEventListener("mouseup", function (event) {
