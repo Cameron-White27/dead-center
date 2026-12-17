@@ -42,7 +42,7 @@ const arenaWidth = 800;
 const arenaHeight = 600;
 
 // Player
-const playerSpeed = 170;
+const playerSpeed = 180;
 const playerRadius = 12;
 const playerMaxHealth = 3;
 const invulnerableTime = 1; // safe time after being hit
@@ -62,9 +62,9 @@ const zombieRadius = 12;
 // player's speed. They start a little slower and close the gap each wave,
 // but never catch up, so running away always works if you keep moving.
 const zombieStartSpeed = 0.84; // on wave 1
-const zombieSpeedPerWave = 0.01; // added each wave, reaching 0.92 on wave 9
-const zombieSpeedVariety = 0.03; // each zombie is up to this much faster or slower
-const zombieMaxSpeed = 0.95; // no zombie is ever faster than this
+const zombieSpeedPerWave = 0.005; // added each wave, reaching 0.87 (the cap) by wave 7
+const zombieSpeedVariety = 0.02; // each zombie is up to this much faster or slower
+const zombieMaxSpeed = 0.87; // no zombie is ever faster than this
 const zombieDamage = 1;
 const spawnOffset = 22; // how far outside the arena they appear
 const minSpawnDistance = 130; // never spawn closer to the player than this
