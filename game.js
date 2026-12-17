@@ -77,6 +77,10 @@ const baseSpawnDelay = 1.5; // delay = baseSpawnDelay - spawnDelayPerWave * wave
 const spawnDelayPerWave = 0.12;
 const minSpawnDelay = 0.35;
 const breakTime = 3; // rest between waves
+// From this wave on, waves are eased a little more each wave: fewer zombies
+// than normal, spawning more slowly. Difficulty still rises every wave.
+const lateWaveStart = 7;
+const lateWaveEasing = 0.8; // on the last wave before the boss: 20% fewer zombies, 20% slower spawns
 
 // Power-ups
 // Drop chance starts low after each drop and rises with every kill that
@@ -679,6 +683,18 @@ function checkBulletHits(bullet) {
 // Zombies and waves
 // =============================================================
 
+// How much a wave is eased: 1 means not at all, and it slides down
+// evenly to lateWaveEasing on the last wave before the boss
+function getWaveEasing(number) {
+  if (number < lateWaveStart) {
+    return 1;
+  }
+  let lastWave = totalWaves - 1;
+  let progress = (number - lateWaveStart + 1) / (lastWave - lateWaveStart + 1);
+  return 1 - (1 - lateWaveEasing) * Math.min(progress, 1);
+}
+
+// Sets up a wave: the boss on the last wave, zombies on the others
 function startWave(number) {
   wave.number = number;
   wave.breakTimer = 0;
@@ -688,7 +704,8 @@ function startWave(number) {
     wave.spawnTimer = minionDelay;
     spawnBoss();
   } else {
-    wave.zombiesToSpawn = baseZombieCount + zombieCountPerWave * number;
+    let count = baseZombieCount + zombieCountPerWave * number;
+    wave.zombiesToSpawn = Math.round(count * getWaveEasing(number));
     wave.spawnTimer = 1; // short pause so the banner can be read
   }
   showBanner("WAVE " + number);
@@ -722,7 +739,8 @@ function updateWave(dt) {
     if (wave.spawnTimer <= 0) {
       spawnZombie(zombieStartSpeed + zombieSpeedPerWave * (wave.number - 1));
       wave.zombiesToSpawn--;
-      wave.spawnTimer = Math.max(minSpawnDelay, baseSpawnDelay - spawnDelayPerWave * wave.number);
+      let delay = Math.max(minSpawnDelay, baseSpawnDelay - spawnDelayPerWave * wave.number);
+      wave.spawnTimer = delay / getWaveEasing(wave.number);
     }
   } else if (zombies.length === 0) {
     wave.breakTimer = breakTime; // wave cleared
