@@ -333,6 +333,13 @@ body {
   color: #ffb703;
 }
 
+/* Solid, so the menu doesn't show through */
+#soundPrompt {
+  gap: 24px;
+  background-color: #15120f;
+  cursor: pointer;
+}
+
 #perkScreen,
 #levelScreen .panel {
   gap: 18px;

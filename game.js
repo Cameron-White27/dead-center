@@ -17,6 +17,7 @@ const arenaElement = document.getElementById("arena");
 const decorElement = document.getElementById("decor");
 const treesElement = document.getElementById("trees");
 const bannerElement = document.getElementById("banner");
+const soundPromptElement = document.getElementById("soundPrompt");
 
 // The names here match the values of mode below
 const screens = {
@@ -274,8 +275,11 @@ const chaseTime = 2.6;
 const windupTime = 0.9;
 const stunTime = 3.5;
 const recoverTime = 0.9;
-const weakSpotRadius = 13;
-const weakSpotOffset = 25; // distance from the boss's center to the weak spot
+// The weak spots are drawn into the bosses' stunned pictures. If a picture
+// changes, these need to match it. They are measured in pixels from the
+// boss's center when it faces right.
+const weakSpotRadius = 14;
+const bruteWeakSpot = { x: -24, y: 3 };
 const minionMax = 4; // regular zombies alive during a boss fight
 const minionDelay = 3;
 const minionSpeed = 0.88; // fraction of playerSpeed, like the zombie speeds above
@@ -295,7 +299,7 @@ const diggerBlastDamage = 2;
 const diggerWindedTime = 1.8; // short chance to hit the lantern after every eruption
 const diggerStunTime = 3.5; // longer chance if he hit a gravestone
 const diggerRecoverTime = 0.6;
-const lanternOffset = { x: 28, y: 9 }; // from his center, when facing right
+const lanternOffset = { x: 25, y: 15 }; // his weak spot, measured like bruteWeakSpot
 const boneCount = 5;
 const boneSpread = 0.3; // angle between bones, in radians
 const boneSpeed = 250;
@@ -403,7 +407,11 @@ const sprites = {
   tank: { image: loadImage("assets/sprites/Tank.png"), scale: 5 },
   toughTank: { image: loadImage("assets/sprites/Tank_Tough.png"), scale: 5 },
   boss: { image: loadImage("assets/sprites/Brute.png"), scale: 6 },
-  gravedigger: { image: loadImage("assets/sprites/Gravedigger.png"), scale: 6 },
+  bossStunned: { image: loadImage("assets/sprites/Brute_Stunned.png"), scale: 6 },
+  bossStunnedGlow: { image: loadImage("assets/sprites/Brute_Stunned_Glow.png"), scale: 6 },
+  gravedigger: { image: loadImage("assets/sprites/Gravedigger.png"), scale: 5 },
+  gravediggerStunned: { image: loadImage("assets/sprites/Gravedigger_Stunned.png"), scale: 5 },
+  gravediggerStunnedGlow: { image: loadImage("assets/sprites/Gravedigger_Stunned_Glow.png"), scale: 5 },
 };
 
 const muzzleFlashImage = loadImage("assets/sprites/Muzzle_Flash.png");
@@ -418,17 +426,21 @@ for (const name in sprites) {
 // Sounds
 // =============================================================
 
-// Sounds play at the volume they were saved at in the file
+// Turns every sound and the music up or down together. 1 is the volume
+// they were saved at in their files, and 0 is silent.
+const masterVolume = 0.65;
+
 const sounds = {
   // One of these is picked at random each time, for variety.
   // Add more files to the list to get even more variety.
   groans: [
-    new Audio("assets/sounds/Zombie_Groan.m4a"),
-    new Audio("assets/sounds/Zombie_Groan2.m4a"),
+    new Audio("assets/sounds/Zombie_Groan.wav"),
+    new Audio("assets/sounds/Zombie_Groan2.wav"),
   ],
   zombieDies: new Audio("assets/sounds/Zombie_Dies.wav"),
   takeDamage: new Audio("assets/sounds/Take_Damage.wav"),
-  gunshot: new Audio("assets/sounds/Gunshot.wav"),
+  // Each gun has a list of shots, picked at random like the groans
+  gunshot: [new Audio("assets/sounds/Gunshot.wav")],
   reload: new Audio("assets/sounds/Reload_Gun.wav"),
   collectPowerup: new Audio("assets/sounds/Collect_Powerup.wav"),
   bruteGroan: new Audio("assets/sounds/Brute_Groan.wav"),
@@ -438,9 +450,7 @@ const sounds = {
   bruteCrash: new Audio("assets/sounds/Brute_Crash.wav"),
   // Bullets bouncing off the Brute's armor. One is picked at random.
   metalHits: [
-    new Audio("assets/sounds/Bullet_Hits_Metal1.wav"),
-    new Audio("assets/sounds/Bullet_Hits_Metal2.wav"),
-    new Audio("assets/sounds/Bullet_Hits_Metal3.wav"),
+    new Audio("assets/sounds/Bullet_Hits_Metal.wav"),
   ],
   emptyMag: new Audio("assets/sounds/Empty_Mag.wav"),
   healthPickup: new Audio("assets/sounds/Health_Pickup.wav"),
@@ -454,9 +464,9 @@ const sounds = {
   tankGroan: new Audio("assets/sounds/Tank_Groan.wav"),
   tankDies: new Audio("assets/sounds/Tank_Dies.wav"),
   explosion: new Audio("assets/sounds/Explosion.wav"),
-  smgShot: new Audio("assets/sounds/SMG_Shot.wav"),
-  shotgunShot: new Audio("assets/sounds/Shotgun_Shot.wav"),
-  rifleShot: new Audio("assets/sounds/Rifle_Shot.wav"),
+  smgShot: [new Audio("assets/sounds/SMG_Shot.wav"), new Audio("assets/sounds/SMG_Shot2.wav")],
+  shotgunShot: [new Audio("assets/sounds/Shotgun_Shot.wav")],
+  rifleShot: [new Audio("assets/sounds/Rifle_Shot.wav")],
   gunUpgrade: new Audio("assets/sounds/Gun_Upgrade.wav"),
   perkSelect: new Audio("assets/sounds/Perk_Select.wav"),
   levelComplete: new Audio("assets/sounds/Level_Complete.wav"),
@@ -471,11 +481,13 @@ const sounds = {
 
 // Music loops forever. Only one track plays at a time (see updateMusic).
 const music = {
-  menu: new Audio("assets/sounds/Menu_Loop.mp3"),
+  menu: new Audio("assets/sounds/Menu_Loop.wav"),
   game: new Audio("assets/sounds/Music_Loop.wav"),
 };
 music.menu.loop = true;
 music.game.loop = true;
+music.menu.volume = masterVolume;
+music.game.volume = masterVolume;
 
 // The stunned sound is longer than the stun, so it is kept here to be
 // stopped early if the boss dies or the game ends
@@ -513,6 +525,7 @@ function playSound(sound) {
     copy.currentTime = 0;
   } else {
     copy = sound.cloneNode();
+    copy.volume = masterVolume; // cloneNode doesn't copy the volume
     copies.push(copy);
   }
   // play() fails if the file is missing or the browser blocks audio. The
@@ -540,6 +553,10 @@ function playRandomSound(soundList) {
   playSound(sound);
 }
 
+function hideSoundPrompt() {
+  soundPromptElement.classList.add("hidden");
+}
+
 // Plays the music that matches the current mode and pauses the rest:
 // menu music on the start screen, game music while playing or picking a
 // perk, and none while paused or on the win and lose screens. Pausing keeps the game
@@ -559,9 +576,13 @@ function updateMusic() {
   }
   if (wanted && wanted.paused) {
     // Browsers block audio until the player clicks or presses a key, so
-    // this can fail on page load. The listener at the bottom of the file
-    // tries again after the first click.
-    wanted.play().catch(function () {});
+    // this can fail on page load. If it does, a "click to begin" cover goes
+    // over the menu, so the music starts before the menu is used.
+    wanted.play().then(hideSoundPrompt, function (error) {
+      if (error.name === "NotAllowedError" && mode === "start") {
+        soundPromptElement.classList.remove("hidden");
+      }
+    });
   }
 }
 
@@ -1003,7 +1024,7 @@ function tryToShoot() {
   }
   player.fireTimer = getFireDelay();
   player.flashTimer = 0.05;
-  playSound(sounds[gun.sound]);
+  playRandomSound(sounds[gun.sound]);
 
   // Bullets start at the player's center (not the end of the gun) so they
   // can't skip over a zombie that is right on top of the player
@@ -1745,7 +1766,7 @@ const bossTypes = {
     stateSounds: { throw: sounds.diggerThrow, dig: sounds.diggerDig },
     groanSound: sounds.diggerGroan,
     dieSound: sounds.diggerDies,
-    deathColors: ["#3a3448", "#272233", "#ffea00"],
+    deathColors: ["#5a3a8a", "#e9e4d0", "#ffc400"],
     update: updateGravedigger,
     draw: drawGravedigger,
     drawGround: drawGravediggerGround,
@@ -1928,13 +1949,19 @@ function bossHitWall() {
   return hitSide || hitTopOrBottom;
 }
 
-// The weak spot is on the Brute's back: the opposite side from its charge
-function getBruteWeakSpot() {
+// Where a boss's weak spot is, given its position in the picture when
+// facing right. It is mirrored when the boss faces left.
+function getSpotOnSprite(offset) {
   return {
-    x: boss.x - boss.chargeDirection.x * weakSpotOffset,
-    y: boss.y - boss.chargeDirection.y * weakSpotOffset,
+    x: boss.x + (boss.facingLeft ? -offset.x : offset.x),
+    y: boss.y + offset.y,
     radius: weakSpotRadius,
   };
+}
+
+// The crack in the armor on the Brute's back
+function getBruteWeakSpot() {
+  return getSpotOnSprite(bruteWeakSpot);
 }
 
 // =============================================================
@@ -1943,7 +1970,8 @@ function getBruteWeakSpot() {
 
 //   Name:              The Gravedigger
 //   Level:             2, The Graveyard
-//   Look:              a hooded figure with a shovel and a glowing lantern
+//   Look:              a tall skeleton in a purple coat and top hat, with a
+//                      shovel and a lantern that flares up when he is out of breath
 //   Health:            30
 //   Movement:          walks slowly, then digs and chases underground
 //   Attacks:           throws a fan of bones (shakes with a "!" first), and
@@ -2071,11 +2099,7 @@ function burstOut() {
 
 // The lantern he holds out in front of him
 function getLantern() {
-  return {
-    x: boss.x + (boss.facingLeft ? -lanternOffset.x : lanternOffset.x),
-    y: boss.y + lanternOffset.y,
-    radius: weakSpotRadius,
-  };
+  return getSpotOnSprite(lanternOffset);
 }
 
 // =============================================================
@@ -2636,12 +2660,12 @@ function drawBrute() {
     return;
   }
 
-  drawSprite(sprites.boss, boss.x, boss.y, boss.facingLeft, boss.hitFlash > 0 ? "#ffffff" : null);
-
-  if (boss.state === "stunned") {
-    drawWeakSpot();
-    drawStars();
+  if (isWeakSpotOpen()) {
+    drawOpenBoss("boss");
+    drawStars(12, -44);
+    return;
   }
+  drawSprite(sprites.boss, boss.x, boss.y, boss.facingLeft);
 }
 
 // Draws the Brute shaking and glowing red before a charge
@@ -2673,10 +2697,10 @@ function drawBruteWindup() {
 // ground, so he looks like he is sinking into it.
 function drawGravedigger() {
   if (boss.state === "dig") {
-    const depth = (boss.stateTime / diggerSinkTime) * 76;
+    const depth = (boss.stateTime / diggerSinkTime) * 92;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(boss.x - 60, boss.y - 60, 120, 96);
+    ctx.rect(boss.x - 60, boss.y - 60, 120, 105);
     ctx.clip();
     drawSprite(sprites.gravedigger, boss.x, boss.y + depth, boss.facingLeft);
     ctx.restore();
@@ -2685,20 +2709,21 @@ function drawGravedigger() {
 
   const aboutToThrow = boss.state === "throw" && !boss.hasThrown;
   const x = boss.x + (aboutToThrow ? random(-2, 2) : 0);
-  drawShadow(boss.x, boss.y + 36, 54);
-  drawSprite(sprites.gravedigger, x, boss.y, boss.facingLeft, boss.hitFlash > 0 ? "#ffffff" : null);
+  drawShadow(boss.x, boss.y + 45, 54);
+  if (isWeakSpotOpen()) {
+    drawOpenBoss("gravedigger");
+  } else {
+    drawSprite(sprites.gravedigger, x, boss.y, boss.facingLeft);
+  }
 
   if (aboutToThrow) {
     // Near the top wall there is no room above him, so it goes below
-    const textY = boss.y < 100 ? boss.y + 54 : boss.y - 52;
+    const textY = boss.y < 110 ? boss.y + 64 : boss.y - 62;
     drawText("!", boss.x + 2, textY + 2, 34, "#15120f");
     drawText("!", boss.x, textY, 34, "#ff5c5c");
   }
-  if (isWeakSpotOpen()) {
-    drawWeakSpot();
-  }
   if (boss.state === "stunned") {
-    drawStars();
+    drawStars(8, -46);
   }
 }
 
@@ -2732,31 +2757,32 @@ function drawGravediggerGround() {
   ctx.fillRect(x - 8, y - 14, 18, 8);
 }
 
-// Draws three circles on top of each other: glow, ring and bright middle
-function drawWeakSpot() {
+// Draws a boss with its weak spot open. The glowing spot is part of the
+// stunned picture, and swapping between two versions of it makes it pulse.
+function drawOpenBoss(name) {
   const spot = boss.type.getWeakSpot();
-  const pulse = 0.5 + 0.5 * Math.sin(boss.stateTime * 12);
+  const bright = Math.floor(boss.stateTime * 6) % 2 === 0;
 
-  const layers = [
-    { radius: spot.radius + 5 + pulse * 5, color: "rgba(255, 234, 0, 0.35)" },
-    { radius: spot.radius, color: "#ff7b00" },
-    { radius: spot.radius * 0.6, color: "#ffea00" },
-  ];
-  for (const layer of layers) {
-    ctx.fillStyle = layer.color;
-    ctx.beginPath();
-    ctx.arc(spot.x, spot.y, layer.radius, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  // Soft light behind the boss, coming from the weak spot
+  const glow = ctx.createRadialGradient(spot.x, spot.y, 4, spot.x, spot.y, 42);
+  glow.addColorStop(0, "rgba(255, 170, 0, " + (bright ? 0.55 : 0.35) + ")");
+  glow.addColorStop(1, "rgba(255, 170, 0, 0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(spot.x - 42, spot.y - 42, 84, 84);
+
+  const sprite = sprites[name + (bright ? "StunnedGlow" : "Stunned")];
+  drawSprite(sprite, boss.x, boss.y, boss.facingLeft, boss.hitFlash > 0 ? "#ffffff" : null);
 }
 
-// Draws three stars going around in a flattened circle over the boss's head
-function drawStars() {
+// Draws three stars going around in a flattened circle over the boss's head.
+// (headX, headY) is where that is from the boss's center, facing right.
+function drawStars(headX, headY) {
+  const centerX = boss.x + (boss.facingLeft ? -headX : headX);
   ctx.fillStyle = "#fff3b0";
   for (let i = 0; i < 3; i++) {
     const angle = boss.stateTime * 5 + (i * Math.PI * 2) / 3;
-    const x = Math.round(boss.x + Math.cos(angle) * 28);
-    const y = Math.round(boss.y - 42 + Math.sin(angle) * 7);
+    const x = Math.round(centerX + Math.cos(angle) * 28);
+    const y = Math.round(boss.y + headY + Math.sin(angle) * 7);
     // A plus shape
     ctx.fillRect(x - 2, y - 6, 4, 12);
     ctx.fillRect(x - 6, y - 2, 12, 4);
@@ -2819,7 +2845,7 @@ function getHint() {
 // These explain how to beat each boss, matching what it is doing right now
 function getBruteHint() {
   if (boss.state === "stunned") {
-    return "It's stunned! Hit the glowing spot on its back.";
+    return "It's stunned! Hit the glowing crack in its back.";
   }
   if (trees.length === 0) {
     return "No trees left! Dodge its charge so it slams into a wall.";
@@ -2990,11 +3016,14 @@ for (const button of document.querySelectorAll(".button")) {
   });
 }
 
-// Browsers block audio until the player first clicks or presses a key, so
-// the menu music can't start on page load. This starts it on that first
-// click or key press instead. once: true removes the listener afterwards.
-document.addEventListener("pointerdown", updateMusic, { once: true });
-document.addEventListener("keydown", updateMusic, { once: true });
+// If the browser blocked the menu music on page load, every click or key
+// press tries again until it plays. Some keys, like Esc, don't count for the
+// browser, so one try isn't enough. This does nothing once music is playing.
+document.addEventListener("click", updateMusic);
+document.addEventListener("keydown", updateMusic);
+
+// Always let a click through to the menu, even if the music still can't play
+soundPromptElement.addEventListener("click", hideSoundPrompt);
 
 // Pause menu buttons
 document.getElementById("resumeButton").addEventListener("click", togglePause);
