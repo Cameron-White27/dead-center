@@ -7,25 +7,6 @@
 // =============================================================
 
 // =============================================================
-// FUTURE PLAN
-//
-// Comments starting with "PLAN" describe features that are not built
-// yet, in plain English. Each one sits next to the part of the game it
-// would change. Search for "PLAN" to find them all.
-//
-// Build them in this order, since each step builds on the one before it:
-//   1. Zombie health, knockback and screen shake
-//   2. New zombie types (basic and runners die in 1 hit, others 2-4)
-//   3. Melee slash (white slice in front of the player)
-//   4. Dash
-//   5. Combo score
-//   6. Perk choice between waves
-//   7. Gun upgrades (rare drop, permanent)
-//   8. Levels (beat wave 10, move on to a harder level, keep perks/gun)
-//   9. New bosses (one per level, still to be designed)
-// =============================================================
-
-// =============================================================
 // Page elements
 // =============================================================
 
@@ -43,10 +24,9 @@ const screens = {
   won: document.getElementById("winScreen"),
   lost: document.getElementById("loseScreen"),
   paused: document.getElementById("pauseScreen"),
+  perks: document.getElementById("perkScreen"),
+  levelComplete: document.getElementById("levelScreen"),
 };
-// PLAN (perks, levels): two new screens are needed. One shows the three
-// perk cards after each wave. The other says the level is complete after
-// a level's boss is beaten, before the next level starts.
 
 // =============================================================
 // Settings
@@ -64,76 +44,126 @@ const arenaWidth = 800;
 const arenaHeight = 600;
 
 // Player
+// These are the starting values. Perks can change the player's own copies
+// during a run (see createPlayer and perkTypes).
 const playerSpeed = 180;
 const playerRadius = 12;
 const playerMaxHealth = 3;
 const invulnerableTime = 1.5; // safe time after being hit
 
-// Gun
-const magSize = 8;
-const maxReserve = 56;
-const fireDelay = 0.28; // time between shots
-const rapidFireDelay = 0.09; // same, but with the Rapid Fire power-up
+// Guns, from worst to best. The player starts with the first one, and each
+// gun upgrade moves them up to the next one for the rest of the run.
+// - fireDelay: seconds between shots
+// - damage: health taken from whatever each bullet hits
+// - pellets: bullets fired by each shot
+// - spread: how far off target a bullet can go, in radians
+// - goesThroughZombies: bullets carry on after hitting a zombie. Unlike
+//   Piercing Rounds, trees still stop them.
+const guns = [
+  {
+    name: "PISTOL", magSize: 8, maxReserve: 56, fireDelay: 0.28, damage: 1, pellets: 1, spread: 0,
+    goesThroughZombies: false, image: loadImage("assets/sprites/Gun.png"), sound: "gunshot",
+  },
+  {
+    name: "SMG", magSize: 24, maxReserve: 144, fireDelay: 0.11, damage: 1, pellets: 1, spread: 0.09,
+    goesThroughZombies: false, image: loadImage("assets/sprites/Gun_SMG.png"), sound: "smgShot",
+  },
+  {
+    name: "SHOTGUN", magSize: 6, maxReserve: 42, fireDelay: 0.7, damage: 1, pellets: 5, spread: 0.26,
+    goesThroughZombies: false, image: loadImage("assets/sprites/Gun_Shotgun.png"), sound: "shotgunShot",
+  },
+  {
+    name: "RIFLE", magSize: 10, maxReserve: 60, fireDelay: 0.36, damage: 2, pellets: 1, spread: 0,
+    goesThroughZombies: true, image: loadImage("assets/sprites/Gun_Rifle.png"), sound: "rifleShot",
+  },
+];
+const rapidFireScale = 0.32; // Rapid Fire multiplies the time between shots by this
+const minFireDelay = 0.06; // no gun ever fires faster than this
 const reloadTime = 1.1;
 const bulletSpeed = 620;
 const bulletRadius = 3;
 
-// PLAN (gun upgrades): instead of one gun, there is a list of guns that
-// get better in order. The player starts with the first one, and each rare
-// upgrade drop moves them up to the next one for good, even into later
-// levels. The guns are:
-// - Pistol: the starting gun, 8 bullets per magazine, normal fire rate.
-// - SMG: fires very quickly, 24 bullets per magazine, slightly inaccurate.
-// - Shotgun: fires 5 pellets in a spread, slow to fire, 6 shells per
-//   magazine. Great up close.
-// - Rifle: each shot does double damage and goes through zombies, 10
-//   bullets per magazine.
-// The upgrade drop is very rare, but gets a little more likely with every
-// kill that doesn't drop one, the same way the power-ups work. That way
-// most runs still see at least one. Each gun needs its own picture and
-// gunshot sound.
+// Gun upgrades are rare. The chance starts at 0 and rises with every kill
+// that doesn't drop one, which works out to one about every 90 kills.
+const upgradeChancePerKill = 0.0002;
+const upgradeLifetime = 30; // they stay on the ground longer than power-ups
 
-// PLAN (melee): right click swings a quick slash in front of the player.
-// It reaches a short distance and covers a wide cone in the direction the
-// player is aiming. It does one damage, so it kills basic zombies and
-// runners in one hit. There is a short wait (about half a second) before
-// it can be used again. A white slice appears for a split second to show
-// where it hit.
+// Melee slash
+const meleeDamage = 1;
+const meleeReach = 60; // from the player's center to the edge of the target
+const meleeHalfAngle = 0.95; // half the width of the cone, in radians (about 55 degrees)
+const meleeDelay = 0.5; // time between slashes
+const slashShowTime = 0.15; // how long the white slice is visible
 
-// PLAN (dash): pressing Space gives a very short, fast burst of movement.
-// The player can't be hurt during it, which makes it the main way out of
-// a crowd. There is a wait of about a second and a half before the next
-// dash.
+// Dash
+const dashSpeed = 640;
+const dashTime = 0.16; // covers about 100 pixels
+const dashSafeTime = 0.1; // extra safe time after a dash, to step clear of a crowd
+const dashDelay = 1.5; // from the start of one dash until the next one is ready
 
 // Zombies
-const zombieRadius = 12;
 // Zombie speeds are fractions of playerSpeed, so 0.9 means 90% of the
 // player's speed. They start a little slower and close the gap each wave,
 // but never catch up, so running away always works if you keep moving.
+// Sprinting runners are the one exception.
 const zombieStartSpeed = 0.84; // on wave 1
 const zombieSpeedPerWave = 0.005; // added each wave, reaching 0.885 on wave 10
 const zombieSpeedVariety = 0.02; // each zombie is up to this much faster or slower
-const zombieMaxSpeed = 0.89; // no zombie is ever faster than this
+const zombieMaxSpeed = 0.89; // no walking zombie is ever faster than this
 const zombieDamage = 1;
 const spawnOffset = 22; // how far outside the arena they appear
 const minSpawnDistance = 130; // never spawn closer to the player than this
+const knockbackSpeed = 280; // how fast a zombie that survives a hit is pushed back
+const knockbackFade = 10; // higher makes the push die away sooner
+const hitFlashTime = 0.08;
+const zombieHintTime = 6; // how long a new zombie type's hint stays up
 
-// PLAN (zombie types): there will be several kinds of zombie, each with
-// its own picture, toughness and speed:
-// - Basic: the current zombie. Dies in one hit.
-// - Runner: dies in one hit. Walks at normal speed, then sprints faster
-//   than the player for about a second, then slows down to rest.
-// - Exploder: takes three hits. Explodes when it dies or when it reaches
-//   the player, hurting the player and other zombies nearby.
-// - Tank: takes four hits and walks slowly. It pushes other zombies out of
-//   its way.
-// Basic zombies and runners always die in one hit. Every other type takes
-// two to four. Tougher zombies get knocked back a little when hit, except
-// the tank, which is too heavy to push.
-// Later levels add tougher versions of these with a different colour and
-// one change each, like a runner that takes two hits or an exploder with
-// a bigger blast. Each new type first appears on a set wave, with a hint
-// that explains it, like the boss hints.
+// Runners walk, sprint, rest, then start again
+const runnerWalkTime = 2;
+const runnerSprintTime = 1;
+const runnerRestTime = 1.1;
+const runnerSprintSpeed = 1.3; // fraction of playerSpeed, so faster than the player
+const runnerRestSpeed = 0.45;
+
+const explosionDamage = 2; // to other zombies. The player always loses one heart.
+
+// Every kind of zombie:
+// - sprite: which picture to use from sprites
+// - health: how many hits it takes with the pistol
+// - speed: multiplies the wave's zombie speed, so 1 is the normal speed
+// - points: score for killing it, before the combo multiplier
+// - heavy: can't be knocked back, and shoves other zombies aside
+// - runs: sprints and rests like a runner
+// - blastRadius: explodes with this radius when it dies or reaches the player
+// - hint: shown the first time this kind appears in a run
+const zombieTypes = {
+  basic: { sprite: "zombie", radius: 12, health: 1, speed: 1, points: 10 },
+  runner: {
+    sprite: "runner", radius: 12, health: 1, speed: 1, points: 20, runs: true,
+    hint: "Runners sprint faster than you, then stop to rest. Dash out of the way!",
+  },
+  exploder: {
+    sprite: "exploder", radius: 12, health: 3, speed: 0.88, points: 40, blastRadius: 65,
+    hint: "Exploders blow up when they die or reach you. Shoot them near other zombies!",
+  },
+  tank: {
+    sprite: "tank", radius: 17, health: 4, speed: 0.6, points: 50, heavy: true,
+    hint: "Tanks are slow but take four hits, and nothing pushes them back.",
+  },
+  // Tougher versions for later levels. Each has one change.
+  toughRunner: {
+    sprite: "toughRunner", radius: 12, health: 2, speed: 1, points: 35, runs: true,
+    hint: "Purple runners take two hits.",
+  },
+  toughTank: {
+    sprite: "toughTank", radius: 17, health: 4, speed: 0.85, points: 75, heavy: true,
+    hint: "Purple tanks are much faster than normal ones.",
+  },
+  bigExploder: {
+    sprite: "bigExploder", radius: 12, health: 3, speed: 0.88, points: 60, blastRadius: 100,
+    hint: "Purple exploders have a much bigger blast. Keep your distance!",
+  },
+};
 
 // Waves
 const totalWaves = 10; // the last wave is the boss fight
@@ -143,49 +173,77 @@ const baseSpawnDelay = 1.5; // delay = baseSpawnDelay - spawnDelayPerWave * wave
 const spawnDelayPerWave = 0.12;
 const minSpawnDelay = 0.35;
 const breakTime = 3; // rest between waves
-const maxZombiesAlive = 8; // the rest of the wave waits until some are killed
 // From this wave on, waves are eased a little more each wave: fewer zombies
 // than normal, spawning more slowly. Difficulty still rises every wave.
 const lateWaveStart = 5;
 const lateWaveEasing = 0.7; // on the last wave before the boss: 30% fewer zombies, 30% slower spawns
 const healOnWaveClear = 1; // hearts given back after clearing a wave
 
-// PLAN (combo score): every kill is worth points. Tougher zombies are
-// worth more, and the boss is worth the most. Kills made quickly one after
-// another build a combo. Every five kills in a row raises the points
-// multiplier by one, up to five times. The combo ends if two seconds pass
-// without a kill, or if the player gets hit.
-// Reward: the higher the multiplier, the faster the gun fires, about 6%
-// faster per step, up to about 24% faster at the top. This rewards keeping
-// a combo going.
+// Combo and score. Kills made quickly one after another build a combo.
+// Every killsPerMultiplier kills raise the points multiplier by one, and
+// each step of the multiplier also makes the gun fire faster.
+const comboTime = 2; // seconds without a kill before the combo ends
+const killsPerMultiplier = 5;
+const maxMultiplier = 5;
+const fireRatePerStep = 0.06; // 6% per step, so 24% faster at x5
 
-// PLAN (perks): after each wave, the player picks one of three random
-// perks. Perks stack and last for the whole run, even into later levels.
-// A perk that has been picked the most times allowed stops showing up.
-// - Thick Skin: one extra heart (up to twice).
-// - Quick Hands: reload 20% faster (up to three times).
-// - Deep Pockets: four more bullets per magazine (up to three times).
-// - Fleet Foot: move 8% faster (up to twice).
-// - Sharp Edge: the melee slash reaches further and recovers faster (up
-//   to twice).
-// - Second Wind: the dash recovers a quarter faster (up to twice).
-// - Scavenger: power-ups drop 20% more often (up to twice).
-// - Combo King: one extra second to keep a combo going (up to twice).
-// For perks to work, the player's health, reload speed, magazine size and
-// movement speed need to belong to the player, so they can change during
-// a run, instead of being fixed settings.
-
-// PLAN (levels): beating the boss on wave 10 moves the player on to the
-// next level instead of ending the game. Each level has its own map,
-// obstacles, boss and mix of zombies, and is harder than the one before,
-// with more zombies that spawn faster.
-// - Level 1, The Forest: the current map and the Brute. Basic zombies at
-//   first, then runners join, then the occasional tank.
-// - Level 2, The Graveyard: gravestones instead of trees, a new boss, and
-//   tougher zombie versions mixed in from the first wave.
-// - More levels can follow the same pattern.
-// Each wave of a level says roughly how often each zombie type appears,
-// for example "mostly basic zombies with a few runners".
+// Perks: after each wave the player picks one of three. They stack and last
+// for the whole run. max is how many times a perk can be picked, and apply
+// changes the player when it is.
+const perksOffered = 3;
+const perkPickDelay = 0.6; // stops a player who is still shooting from picking by accident
+const perkTypes = {
+  thickSkin: {
+    name: "THICK SKIN", text: "One extra heart", max: 2, image: "Perk_Thick_Skin.png",
+    apply: function () {
+      player.maxHealth++;
+      player.health++;
+    },
+  },
+  quickHands: {
+    name: "QUICK HANDS", text: "Reload 20% faster", max: 3, image: "Perk_Quick_Hands.png",
+    apply: function () {
+      player.reloadTime *= 0.8;
+    },
+  },
+  deepPockets: {
+    name: "DEEP POCKETS", text: "4 more bullets per magazine", max: 3, image: "Perk_Deep_Pockets.png",
+    apply: function () {
+      player.extraMag += 4;
+    },
+  },
+  fleetFoot: {
+    name: "FLEET FOOT", text: "Move 8% faster", max: 2, image: "Perk_Fleet_Foot.png",
+    apply: function () {
+      player.speed += playerSpeed * 0.08;
+    },
+  },
+  sharpEdge: {
+    name: "SHARP EDGE", text: "Slash reaches further and recovers faster", max: 2, image: "Perk_Sharp_Edge.png",
+    apply: function () {
+      player.meleeReach += meleeReach * 0.25;
+      player.meleeDelay *= 0.8;
+    },
+  },
+  secondWind: {
+    name: "SECOND WIND", text: "Dash recovers 25% faster", max: 2, image: "Perk_Second_Wind.png",
+    apply: function () {
+      player.dashDelay *= 0.75;
+    },
+  },
+  scavenger: {
+    name: "SCAVENGER", text: "Power-ups drop 20% more often", max: 2, image: "Perk_Scavenger.png",
+    apply: function () {
+      player.dropBonus += 0.2;
+    },
+  },
+  comboKing: {
+    name: "COMBO KING", text: "One extra second to keep a combo going", max: 2, image: "Perk_Combo_King.png",
+    apply: function () {
+      player.comboTime += 1;
+    },
+  },
+};
 
 // Power-ups
 // Drop chance starts low after each drop and rises with every kill that
@@ -205,10 +263,11 @@ const powerupDuration = 10; // Rapid Fire and Piercing Rounds
 // seconds so a run can never get stuck. Set to Infinity to turn it off.
 const emergencyAmmoDelay = 5;
 
-// Boss
-const bossHealth = 15;
-const bossRadius = 30;
-const bossDamage = 2;
+// Boss: the Brute
+const bossEnterSpeed = 62; // every boss walks in from the top at this speed
+const bruteHealth = 15;
+const bruteRadius = 30;
+const bruteDamage = 2;
 const bossChaseSpeed = 62;
 const bossChargeSpeed = 430;
 const chaseTime = 2.6;
@@ -217,18 +276,102 @@ const stunTime = 3.5;
 const recoverTime = 0.9;
 const weakSpotRadius = 13;
 const weakSpotOffset = 25; // distance from the boss's center to the weak spot
-const minionMax = 4; // regular zombies alive during the fight
+const minionMax = 4; // regular zombies alive during a boss fight
 const minionDelay = 3;
 const minionSpeed = 0.88; // fraction of playerSpeed, like the zombie speeds above
 
-// Trees
+// Boss: the Gravedigger
+const diggerHealth = 30;
+const diggerRadius = 27;
+const diggerWalkSpeed = 70;
+const diggerWalkTime = 2;
+const diggerThrowWarning = 0.6; // time to react before he throws bones
+const diggerSinkTime = 0.7;
+const diggerBurrowTime = 1.4; // follows the player underground
+const diggerBurrowSpeed = 240;
+const diggerWarnTime = 0.75; // the circle on the ground before he bursts out
+const diggerBlastRadius = 60;
+const diggerBlastDamage = 2;
+const diggerWindedTime = 1.8; // short chance to hit the lantern after every eruption
+const diggerStunTime = 3.5; // longer chance if he hit a gravestone
+const diggerRecoverTime = 0.6;
+const lanternOffset = { x: 28, y: 9 }; // from his center, when facing right
+const boneCount = 5;
+const boneSpread = 0.3; // angle between bones, in radians
+const boneSpeed = 250;
+const boneRadius = 7;
+const boneDamage = 1;
+const diggerDirtColors = ["#6b4226", "#4e2f1a", "#5c5446"];
+
+// Trees, and the gravestones that take their place in the Graveyard. The
+// code calls them all trees, because they work exactly the same way.
 const treeRadius = 20;
 
-// Keep trees out of the center, and leave about 100px between trees (and
-// 80px from the walls) so the Brute can fit through the gaps
-const treePositions = [
-  { x: 140, y: 120 }, { x: 300, y: 145 }, { x: 540, y: 130 }, { x: 680, y: 210 },
-  { x: 120, y: 330 }, { x: 250, y: 470 }, { x: 490, y: 480 }, { x: 670, y: 430 },
+// Levels, played in order. To add one, copy a level and change it.
+// - trees: keep them out of the center, and leave about 100px between them
+//   (and 80px from the walls) so the Brute can fit through the gaps
+// - countScale: multiplies the number of zombies in each wave
+// - spawnRate: multiplies how fast they appear
+// - maxAlive: the rest of the wave waits until some are killed
+// - waves: one line per wave, saying how common each zombie type is
+//   compared to the others. A type nobody has seen yet always comes first,
+//   so its hint shows at the start of the wave.
+// - minions: the same, for the boss fight
+const levels = [
+  {
+    name: "THE FOREST",
+    arenaClass: "forest",
+    treeClass: "tree",
+    treeColors: ["#5fae45", "#36792d", "#25591f"],
+    trunkColors: ["#6b4226", "#4e2f1a"],
+    trees: [
+      { x: 140, y: 120 }, { x: 300, y: 145 }, { x: 540, y: 130 }, { x: 680, y: 210 },
+      { x: 120, y: 330 }, { x: 250, y: 470 }, { x: 490, y: 480 }, { x: 670, y: 430 },
+    ],
+    countScale: 1,
+    spawnRate: 1,
+    maxAlive: 8,
+    boss: "brute",
+    waves: [
+      { basic: 1 },
+      { basic: 1 },
+      { basic: 6, runner: 1 },
+      { basic: 5, runner: 1 },
+      { basic: 4, runner: 1 },
+      { basic: 8, runner: 2, tank: 1 },
+      { basic: 7, runner: 3, tank: 1 },
+      { basic: 6, runner: 3, tank: 1 },
+      { basic: 6, runner: 3, tank: 2 },
+    ],
+    minions: { basic: 1 },
+  },
+  {
+    name: "THE GRAVEYARD",
+    arenaClass: "graveyard",
+    treeClass: "tree gravestone",
+    treeColors: ["#aab2c4", "#7d8597", "#4a5061"],
+    trunkColors: ["#4a5061", "#5fae45"],
+    trees: [
+      { x: 130, y: 130 }, { x: 290, y: 110 }, { x: 510, y: 110 }, { x: 670, y: 130 },
+      { x: 130, y: 460 }, { x: 290, y: 490 }, { x: 510, y: 490 }, { x: 670, y: 460 },
+    ],
+    countScale: 1.2,
+    spawnRate: 1.2,
+    maxAlive: 10,
+    boss: "gravedigger",
+    waves: [
+      { basic: 7, runner: 2, toughRunner: 1 },
+      { basic: 8, runner: 2, toughRunner: 1, exploder: 2 },
+      { basic: 7, runner: 2, toughRunner: 1, exploder: 2, tank: 1 },
+      { basic: 7, runner: 2, toughRunner: 1, exploder: 2, toughTank: 1 },
+      { basic: 6, runner: 2, toughRunner: 2, exploder: 2, toughTank: 1 },
+      { basic: 6, runner: 2, toughRunner: 2, exploder: 1, bigExploder: 1, tank: 1 },
+      { basic: 6, runner: 1, toughRunner: 3, exploder: 1, bigExploder: 1, toughTank: 1 },
+      { basic: 5, runner: 1, toughRunner: 3, exploder: 1, bigExploder: 2, toughTank: 1 },
+      { basic: 5, toughRunner: 3, exploder: 1, bigExploder: 2, toughTank: 2 },
+    ],
+    minions: { basic: 3, runner: 1 },
+  },
 ];
 
 // =============================================================
@@ -250,21 +393,19 @@ function isLoaded(image) {
 // scale is how many arena pixels each image pixel covers, so the player's
 // 8 x 8 image is drawn 32 x 32. To use different art, replace the image
 // and change scale so it comes out the size you want.
-//
-// PLAN: pictures still needed for the future features:
-// - Runner, Tank and Exploder, plus coloured versions for later levels
-// - SMG, Shotgun and Rifle, and a gun upgrade pickup
-// - Perk card icons
-// - Ground and obstacle pictures for each new level
-// - A picture for each new boss
 const sprites = {
   player: { image: loadImage("assets/sprites/Player.png"), scale: 4 },
   zombie: { image: loadImage("assets/sprites/Zombie.png"), scale: 4 },
+  runner: { image: loadImage("assets/sprites/Runner.png"), scale: 4 },
+  toughRunner: { image: loadImage("assets/sprites/Runner_Tough.png"), scale: 4 },
+  exploder: { image: loadImage("assets/sprites/Exploder.png"), scale: 4 },
+  bigExploder: { image: loadImage("assets/sprites/Exploder_Big.png"), scale: 4 },
+  tank: { image: loadImage("assets/sprites/Tank.png"), scale: 5 },
+  toughTank: { image: loadImage("assets/sprites/Tank_Tough.png"), scale: 5 },
   boss: { image: loadImage("assets/sprites/Brute.png"), scale: 6 },
+  gravedigger: { image: loadImage("assets/sprites/Gravedigger.png"), scale: 6 },
 };
 
-// The gun is drawn on its own so it can rotate to follow the mouse
-const gunImage = loadImage("assets/sprites/Gun.png");
 const muzzleFlashImage = loadImage("assets/sprites/Muzzle_Flash.png");
 
 // The menu portraits are drawn once, so draw them again when each
@@ -278,13 +419,6 @@ for (const name in sprites) {
 // =============================================================
 
 // Sounds play at the volume they were saved at in the file
-//
-// PLAN: sounds still needed for the future features:
-// - Melee swing and melee hit, dash
-// - Runner sprint, tank groan and death, explosion
-// - SMG, Shotgun and Rifle shots, gun upgrade pickup
-// - Perk card select, level complete, new boss sounds
-// - Still missing from before: a weak-spot hit and a game-over sound
 const sounds = {
   // One of these is picked at random each time, for variety.
   // Add more files to the list to get even more variety.
@@ -313,6 +447,26 @@ const sounds = {
   roundStart: new Audio("assets/sounds/Round_Start.wav"),
   gameWin: new Audio("assets/sounds/Game_Win.wav"),
   uiClick: new Audio("assets/sounds/UI_Click.wav"),
+  meleeSwing: new Audio("assets/sounds/Melee_Swing.wav"),
+  meleeHit: new Audio("assets/sounds/Melee_Hit.wav"),
+  dash: new Audio("assets/sounds/Dash.wav"),
+  runnerSprint: new Audio("assets/sounds/Runner_Sprint.wav"),
+  tankGroan: new Audio("assets/sounds/Tank_Groan.wav"),
+  tankDies: new Audio("assets/sounds/Tank_Dies.wav"),
+  explosion: new Audio("assets/sounds/Explosion.wav"),
+  smgShot: new Audio("assets/sounds/SMG_Shot.wav"),
+  shotgunShot: new Audio("assets/sounds/Shotgun_Shot.wav"),
+  rifleShot: new Audio("assets/sounds/Rifle_Shot.wav"),
+  gunUpgrade: new Audio("assets/sounds/Gun_Upgrade.wav"),
+  perkSelect: new Audio("assets/sounds/Perk_Select.wav"),
+  levelComplete: new Audio("assets/sounds/Level_Complete.wav"),
+  gameOver: new Audio("assets/sounds/Game_Over.wav"),
+  weakSpotHit: new Audio("assets/sounds/Weak_Spot_Hit.wav"),
+  diggerDig: new Audio("assets/sounds/Gravedigger_Dig.wav"),
+  diggerErupt: new Audio("assets/sounds/Gravedigger_Erupt.wav"),
+  diggerThrow: new Audio("assets/sounds/Gravedigger_Throw.wav"),
+  diggerGroan: new Audio("assets/sounds/Gravedigger_Groan.wav"),
+  diggerDies: new Audio("assets/sounds/Gravedigger_Dies.wav"),
 };
 
 // Music loops forever. Only one track plays at a time (see updateMusic).
@@ -324,26 +478,43 @@ music.menu.loop = true;
 music.game.loop = true;
 
 // The stunned sound is longer than the stun, so it is kept here to be
-// stopped early if the Brute dies or the game ends
+// stopped early if the boss dies or the game ends
 let bruteStunnedSound = null;
 
 // Zombies groan every so often while any are around
 const groanMinDelay = 3; // seconds
 const groanMaxDelay = 7;
 
-// Seconds between the Brute's death and the win jingle, so the two sounds
-// don't play on top of each other
-const winJingleDelay = 1.2;
+// Some screens play a sound a moment after they appear, so it doesn't play
+// on top of the sound of the boss or the player dying
+const screenSounds = {
+  won: { sound: sounds.gameWin, delay: 1.2 },
+  levelComplete: { sound: sounds.levelComplete, delay: 1.2 },
+  lost: { sound: sounds.gameOver, delay: 0.3 },
+};
 
-// The Brute groans on its own timer while it is alive
-const bruteGroanMinDelay = 4; // seconds
-const bruteGroanMaxDelay = 8;
+// Bosses groan on their own timer while they are alive
+const bossGroanMinDelay = 4; // seconds
+const bossGroanMaxDelay = 8;
 
 // Plays a copy of the sound, so several can overlap. Without the copy, a
-// quick second kill would cut off the first kill's sound. Returns the copy
-// so it can be stopped early with stopSound.
+// quick second kill would cut off the first kill's sound. Copies that have
+// finished are used again, because browsers limit how many can exist and
+// fast guns would soon reach that limit. Returns the copy so it can be
+// stopped early with stopSound.
+const soundCopies = new Map(); // each sound's copies
 function playSound(sound) {
-  const copy = sound.cloneNode();
+  if (!soundCopies.has(sound)) {
+    soundCopies.set(sound, []);
+  }
+  const copies = soundCopies.get(sound);
+  let copy = copies.find((other) => other.paused || other.ended);
+  if (copy) {
+    copy.currentTime = 0;
+  } else {
+    copy = sound.cloneNode();
+    copies.push(copy);
+  }
   // play() fails if the file is missing or the browser blocks audio. The
   // game should keep going silently, so the error is ignored.
   copy.play().catch(function () {});
@@ -370,14 +541,14 @@ function playRandomSound(soundList) {
 }
 
 // Plays the music that matches the current mode and pauses the rest:
-// menu music on the start screen, game music while playing, and none
-// while paused or on the win and lose screens. Pausing keeps the game
+// menu music on the start screen, game music while playing or picking a
+// perk, and none while paused or on the win and lose screens. Pausing keeps the game
 // music's place, so it carries on from the same spot when you resume.
 function updateMusic() {
   let wanted = null;
   if (mode === "start") {
     wanted = music.menu;
-  } else if (mode === "playing") {
+  } else if (mode === "playing" || mode === "perks") {
     wanted = music.game;
   }
 
@@ -406,13 +577,14 @@ const powerupTypes = {
   rapid: { name: "RAPID FIRE", color: "#ff9f1c", image: loadImage("assets/sprites/Pickup_Rapid_Fire.png") },
   piercing: { name: "PIERCING ROUNDS", color: "#6fd6ff", image: loadImage("assets/sprites/Pickup_Piercing.png") },
 };
+const upgradePickup = { color: "#ffea00", image: loadImage("assets/sprites/Pickup_Gun.png") };
 const pickupSize = 26; // pickups are drawn this many arena pixels across
 
 // =============================================================
 // Game objects and state
 // =============================================================
 
-// "start", "playing", "paused", "won" or "lost"
+// "start", "playing", "paused", "perks", "levelComplete", "won" or "lost"
 let mode = "start";
 let modeTime = 0; // seconds spent in the current mode
 let previousModeTime = 0; // modeTime on the frame before, for timed events
@@ -425,12 +597,22 @@ let pickups = [];
 let particles = [];
 let trees = [];
 let boss = null; // null while there is no boss
+let bones = []; // thrown by the Gravedigger
+let floatingTexts = []; // points that drift up from kills
+let levelIndex = 0; // position in levels, so 0 is level 1
 let kills = 0;
+let score = 0;
+let combo = 0; // kills in a row
+let comboTimer = 0; // seconds left to get another kill
+let bestCombo = 0;
+let killsSinceUpgrade = 0;
+let seenTypes = new Set(); // zombie types that have appeared this run
+let zombieHint = { text: "", timeLeft: 0 };
 let emergencyAmmoTimer = 0;
 let killsSinceDrop = 0;
 let lastDropType = null; // the same type never drops twice in a row
 let groanTimer = 0; // seconds until the next zombie groan
-let bruteGroanTimer = 0; // seconds until the next Brute groan
+let bossGroanTimer = 0; // seconds until the next boss groan
 
 let wave = {
   number: 1,
@@ -445,6 +627,9 @@ let shake = { time: 0, strength: 0 };
 // the window can't fit that. Set by fitToWindow.
 let screenScale = gameScale;
 
+const trailTime = 0.25; // how long each copy in the dash trail lasts
+const floatingTextTime = 0.8;
+
 const heldKeys = new Set(); // lowercase names of the keys currently held down
 const mouse = { pageX: 0, pageY: 0, down: false }; // position in the browser window
 
@@ -455,15 +640,34 @@ function createPlayer() {
     y: arenaHeight / 2,
     radius: playerRadius,
     health: playerMaxHealth,
+    maxHealth: playerMaxHealth,
+    // These eight are changed by perks
+    speed: playerSpeed,
+    reloadTime: reloadTime,
+    extraMag: 0, // added to the current gun's magazine size
+    meleeReach: meleeReach,
+    meleeDelay: meleeDelay,
+    dashDelay: dashDelay,
+    dropBonus: 1, // multiplies the power-up drop chance
+    comboTime: comboTime,
+    perks: {}, // how many times each perk has been picked
+    gun: 0, // position in guns
     aim: { x: 1, y: 0 }, // direction the gun points
     invulnerableTimer: 0,
-    mag: magSize,
-    reserve: maxReserve,
+    mag: guns[0].magSize,
+    reserve: guns[0].maxReserve,
     fireTimer: 0, // can shoot when this reaches 0
     reloadTimer: 0, // above 0 while reloading
     flashTimer: 0, // muzzle flash
     rapidTimer: 0, // Rapid Fire time left
     piercingTimer: 0, // Piercing Rounds time left
+    meleeTimer: 0, // can slash when this reaches 0
+    slashTimer: 0, // above 0 while the white slice shows
+    slashAim: { x: 1, y: 0 },
+    dashTimer: 0, // above 0 while dashing
+    dashWaitTimer: 0, // can dash when this reaches 0
+    dashDirection: { x: 1, y: 0 },
+    trail: [], // faint copies left behind by a dash
   };
 }
 
@@ -503,6 +707,32 @@ function directionTo(a, b) {
 // Dot product: above 0 when two directions point roughly the same way
 function dot(a, b) {
   return a.x * b.x + a.y * b.y;
+}
+
+// Turns a direction by an angle in radians
+function rotate(direction, angle) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return { x: direction.x * cos - direction.y * sin, y: direction.x * sin + direction.y * cos };
+}
+
+// Picks a random name from an object like { basic: 3, runner: 1 }, where
+// basic is three times as likely as runner. It picks a random point along
+// all the weights added together, then finds whose share it landed in.
+function pickWeighted(weights) {
+  const names = Object.keys(weights).filter((name) => weights[name] > 0);
+  let total = 0;
+  for (const name of names) {
+    total += weights[name];
+  }
+  let roll = Math.random() * total;
+  for (const name of names) {
+    roll -= weights[name];
+    if (roll < 0) {
+      return name;
+    }
+  }
+  return names[names.length - 1]; // only reached through rounding
 }
 
 // Moves a circle that overlaps a tree back out to the tree's edge
@@ -560,9 +790,10 @@ function buildTrees() {
   treesElement.innerHTML = "";
   trees = [];
 
-  for (const position of treePositions) {
+  const level = levels[levelIndex];
+  for (const position of level.trees) {
     const element = document.createElement("div");
-    element.className = "tree";
+    element.className = level.treeClass;
     element.style.left = position.x + "px";
     element.style.top = position.y + "px";
     treesElement.appendChild(element);
@@ -591,8 +822,8 @@ function smashTree(tree) {
     tree.element.remove();
   });
 
-  spawnParticles(tree.x, tree.y, 26, ["#5fae45", "#36792d", "#25591f"], 220);
-  spawnParticles(tree.x, tree.y, 12, ["#6b4226", "#4e2f1a"], 160);
+  spawnParticles(tree.x, tree.y, 26, levels[levelIndex].treeColors, 220);
+  spawnParticles(tree.x, tree.y, 12, levels[levelIndex].trunkColors, 160);
   shakeScreen(0.4, 9);
 }
 
@@ -600,17 +831,26 @@ function smashTree(tree) {
 // Player
 // =============================================================
 
-// PLAN (dash and melee): how they work each frame.
-// Dash: when Space is pressed and the dash is ready, the player shoots off
-// in the direction they are moving, or the way they are aiming if they are
-// standing still. For that split second they move much faster than normal
-// and leave a faint trail behind them. Trees and the arena edge still stop
-// them. Then the dash needs time to recover before it can be used again.
-// Melee: when the right mouse button is pressed and the slash is ready,
-// every zombie that is both close enough and inside the cone in front of
-// the player takes one damage and gets knocked back. The swing sound plays
-// and the white slice is shown. The boss's weak spot can be hit the same
-// way.
+// The direction the movement keys point, or { 0, 0 } if none are held.
+// Its length is always 1, which stops diagonal movement from being faster.
+function getMoveDirection() {
+  let x = 0;
+  let y = 0;
+  if (heldKeys.has("a")) {
+    x--;
+  }
+  if (heldKeys.has("d")) {
+    x++;
+  }
+  if (heldKeys.has("w")) {
+    y--;
+  }
+  if (heldKeys.has("s")) {
+    y++;
+  }
+  const length = Math.hypot(x, y);
+  return length > 0 ? { x: x / length, y: y / length } : { x: 0, y: 0 };
+}
 
 // Moves, aims, reloads and shoots for one frame
 function updatePlayer(dt) {
@@ -621,30 +861,20 @@ function updatePlayer(dt) {
   player.rapidTimer = Math.max(0, player.rapidTimer - dt);
   player.piercingTimer = Math.max(0, player.piercingTimer - dt);
 
-  // Movement
-  let moveX = 0;
-  let moveY = 0;
-  if (heldKeys.has("a")) {
-    moveX--;
-  }
-  if (heldKeys.has("d")) {
-    moveX++;
-  }
-  if (heldKeys.has("w")) {
-    moveY--;
-  }
-  if (heldKeys.has("s")) {
-    moveY++;
-  }
+  player.meleeTimer = Math.max(0, player.meleeTimer - dt);
+  player.slashTimer = Math.max(0, player.slashTimer - dt);
+  player.dashWaitTimer = Math.max(0, player.dashWaitTimer - dt);
 
-  const length = Math.hypot(moveX, moveY);
-  if (length > 0) {
-    // Dividing by the length stops diagonal movement from being faster
-    player.x += (moveX / length) * playerSpeed * dt;
-    player.y += (moveY / length) * playerSpeed * dt;
+  // Movement
+  if (player.dashTimer > 0) {
+    updateDash(dt);
+  } else {
+    const direction = getMoveDirection();
+    player.x += direction.x * player.speed * dt;
+    player.y += direction.y * player.speed * dt;
+    pushOutOfTrees(player);
+    keepInsideArena(player);
   }
-  pushOutOfTrees(player);
-  keepInsideArena(player);
 
   // Aiming
   const aim = directionTo(player, getMouseOnCanvas());
@@ -669,20 +899,89 @@ function updatePlayer(dt) {
   }
 }
 
-// PLAN (gun upgrades): shooting uses whatever gun the player has. The
-// shotgun fires several pellets at once, spread out a little. Each gun has
-// its own fire rate, damage, magazine size and sound. The Piercing Rounds
-// and Rapid Fire power-ups still work with every gun.
-// PLAN (combo reward): while a combo is going, the gun fires faster: about
-// 6% faster for each step of the multiplier, up to 24%. As soon as the
-// combo ends, the gun goes back to its normal speed. The HUD shows the
-// bonus next to the combo, like "+24% FIRE RATE".
-// Picking up a gun upgrade switches to the next gun, fills up its ammo,
-// shows a big "NEW GUN" banner with its name and gives a small screen
-// shake.
+// Starts a dash if it is ready: the way the player is moving, or the way
+// they are aiming if they are standing still
+function tryToDash() {
+  if (player.dashWaitTimer > 0) {
+    return;
+  }
+  const direction = getMoveDirection();
+  const moving = direction.x !== 0 || direction.y !== 0;
+  player.dashDirection = moving ? direction : { x: player.aim.x, y: player.aim.y };
+  player.dashTimer = dashTime;
+  player.dashWaitTimer = player.dashDelay;
+  // Never shorten safe time the player already has from being hit
+  player.invulnerableTimer = Math.max(player.invulnerableTimer, dashTime + dashSafeTime);
+  playSound(sounds.dash);
+}
 
-// Fires a bullet if the gun is ready. Rapid Fire never needs ammo.
+// Moves the dashing player in small steps, so they can't skip over a tree
+function updateDash(dt) {
+  const travel = dashSpeed * Math.min(dt, player.dashTimer);
+  const steps = Math.ceil(travel / 5);
+  player.trail.push({ x: player.x, y: player.y, flip: player.aim.x < 0, life: trailTime });
+  for (let i = 0; i < steps; i++) {
+    player.x += player.dashDirection.x * (travel / steps);
+    player.y += player.dashDirection.y * (travel / steps);
+    pushOutOfTrees(player);
+    keepInsideArena(player);
+  }
+  player.dashTimer = Math.max(0, player.dashTimer - dt);
+}
+
+// Swings the slash if it is ready, hitting everything in the cone at once
+function tryToSlash() {
+  if (player.meleeTimer > 0) {
+    return;
+  }
+  player.meleeTimer = player.meleeDelay;
+  player.slashTimer = slashShowTime;
+  player.slashAim = { x: player.aim.x, y: player.aim.y };
+  playSound(sounds.meleeSwing);
+
+  let hitSomething = false;
+  for (const zombie of zombies) {
+    if (!zombie.dead && isInSlash(zombie)) {
+      hitSomething = true;
+      damageZombie(zombie, meleeDamage, directionTo(player, zombie));
+    }
+  }
+  if (hitSomething) {
+    playSound(sounds.meleeHit);
+  }
+  if (isWeakSpotOpen() && isInSlash(boss.type.getWeakSpot())) {
+    const spot = boss.type.getWeakSpot();
+    hurtBoss(meleeDamage, spot.x, spot.y);
+  }
+}
+
+// True if a circle is close enough to the player and inside the cone.
+// Anything right on top of the player always counts.
+function isInSlash(target) {
+  if (distance(player, target) > player.meleeReach + target.radius) {
+    return false;
+  }
+  const inCone = dot(player.slashAim, directionTo(player, target)) >= Math.cos(meleeHalfAngle);
+  return inCone || circlesTouch(player, target);
+}
+
+// How many bullets the current gun holds, including Deep Pockets
+function getMagSize() {
+  return guns[player.gun].magSize + player.extraMag;
+}
+
+// Seconds between shots for the current gun, with Rapid Fire and the combo
+function getFireDelay() {
+  let delay = guns[player.gun].fireDelay;
+  if (player.rapidTimer > 0) {
+    delay *= rapidFireScale;
+  }
+  return Math.max(minFireDelay, delay / (1 + getFireRateBonus()));
+}
+
+// Fires the gun if it is ready. Rapid Fire never needs ammo.
 function tryToShoot() {
+  const gun = guns[player.gun];
   const rapid = player.rapidTimer > 0;
   const hasAmmo = player.mag > 0 && player.reloadTimer <= 0;
 
@@ -694,7 +993,7 @@ function tryToShoot() {
     // while reloading, since more bullets are on the way.
     if (player.mag + player.reserve === 0) {
       playSound(sounds.emptyMag);
-      player.fireTimer = fireDelay;
+      player.fireTimer = guns[0].fireDelay;
     }
     return;
   }
@@ -702,44 +1001,63 @@ function tryToShoot() {
   if (!rapid) {
     player.mag--;
   }
-  player.fireTimer = rapid ? rapidFireDelay : fireDelay;
+  player.fireTimer = getFireDelay();
   player.flashTimer = 0.05;
-  playSound(sounds.gunshot);
+  playSound(sounds[gun.sound]);
 
   // Bullets start at the player's center (not the end of the gun) so they
   // can't skip over a zombie that is right on top of the player
-  bullets.push({
-    x: player.x,
-    y: player.y,
-    radius: bulletRadius,
-    direction: { x: player.aim.x, y: player.aim.y },
-    piercing: player.piercingTimer > 0,
-    dead: false,
-  });
+  for (let i = 0; i < gun.pellets; i++) {
+    bullets.push({
+      x: player.x,
+      y: player.y,
+      radius: bulletRadius,
+      direction: rotate(player.aim, random(-gun.spread, gun.spread)),
+      damage: gun.damage,
+      piercing: player.piercingTimer > 0,
+      goesThroughZombies: gun.goesThroughZombies || player.piercingTimer > 0,
+      alreadyHit: new Set(), // so a bullet never hits the same zombie twice
+      dead: false,
+    });
+  }
 }
 
 // Starts a reload unless one is running, the mag is full or there is
 // nothing left to load
 function startReload() {
-  if (player.reloadTimer > 0 || player.mag === magSize || player.reserve === 0) {
+  if (player.reloadTimer > 0 || player.mag >= getMagSize() || player.reserve === 0) {
     return;
   }
-  player.reloadTimer = reloadTime;
+  player.reloadTimer = player.reloadTime;
   playSound(sounds.reload);
 }
 
 // Moves bullets from the reserve into the mag
 function finishReload() {
-  const amount = Math.min(magSize - player.mag, player.reserve);
+  const amount = Math.min(getMagSize() - player.mag, player.reserve);
   player.mag += amount;
   player.reserve -= amount;
   player.reloadTimer = 0;
 }
 
-// PLAN (dash, combo): the player can't be hurt while dashing, and getting
-// hit ends the current combo. The screen shake when hit stays.
+// Moves up to the next gun with full ammo. With the best gun already, it
+// only fills up the ammo.
+function upgradeGun() {
+  player.gun = Math.min(player.gun + 1, guns.length - 1);
+  refillAmmo();
+  showBanner("NEW GUN: " + guns[player.gun].name, upgradePickup.color);
+  playSound(sounds.gunUpgrade);
+  shakeScreen(0.2, 4);
+}
 
-// Takes health away unless the player is still safe from the last hit
+function refillAmmo() {
+  player.mag = getMagSize();
+  player.reserve = guns[player.gun].maxReserve;
+  player.reloadTimer = 0;
+}
+
+// Takes health away unless the player is still safe from the last hit or a
+// dash. Being hit also ends the combo.
 function hurtPlayer(damage) {
   if (player.invulnerableTimer > 0) {
     return;
@@ -747,6 +1065,7 @@ function hurtPlayer(damage) {
 
   player.health = Math.max(0, player.health - damage);
   player.invulnerableTimer = invulnerableTime;
+  combo = 0;
   playSound(sounds.takeDamage);
   spawnParticles(player.x, player.y, 12, ["#e5383b", "#8d1b1d"], 150);
   shakeScreen(0.25, 6);
@@ -767,13 +1086,14 @@ function updateBullets(dt) {
     // moved in several small steps with a hit check after every step
     const travel = bulletSpeed * dt;
     const steps = Math.ceil(travel / 5);
-    for (let i = 0; i < steps && !bullet.dead; i++) {
+    for (let i = 0; i < steps && !bullet.dead && mode === "playing"; i++) {
       bullet.x += bullet.direction.x * (travel / steps);
       bullet.y += bullet.direction.y * (travel / steps);
       checkBulletHits(bullet);
     }
 
-    // That bullet just won the game
+    // That bullet just ended the level, or set off an explosion that
+    // killed the player
     if (mode !== "playing") {
       break;
     }
@@ -797,12 +1117,13 @@ function checkBulletHits(bullet) {
     }
   }
 
-  if (boss) {
-    // The weak spot is checked before the body. It sticks out of the
-    // boss's back, so only shots from behind reach it without hitting armor.
-    if (boss.state === "stunned" && circlesTouch(bullet, getWeakSpot())) {
+  // Bullets pass over a boss that is underground
+  if (boss && !boss.underground) {
+    // The weak spot is checked before the body. It sticks out of the boss's
+    // side, so only shots from that side reach it without hitting armor.
+    if (isWeakSpotOpen() && circlesTouch(bullet, boss.type.getWeakSpot())) {
       bullet.dead = true;
-      hurtBoss(bullet);
+      hurtBoss(bullet.damage, bullet.x, bullet.y);
       return;
     }
     // Bounced off the armor: just a spark and a clang
@@ -814,13 +1135,11 @@ function checkBulletHits(bullet) {
     }
   }
 
-  // PLAN (zombie health): instead of killing a zombie straight away, a
-  // bullet takes away some of its health. That way tougher zombies need
-  // more than one hit.
   for (const zombie of zombies) {
-    if (!zombie.dead && circlesTouch(bullet, zombie)) {
-      killZombie(zombie);
-      if (!bullet.piercing) {
+    if (!zombie.dead && !bullet.alreadyHit.has(zombie) && circlesTouch(bullet, zombie)) {
+      bullet.alreadyHit.add(zombie);
+      damageZombie(zombie, bullet.damage, bullet.direction);
+      if (!bullet.goesThroughZombies) {
         bullet.dead = true;
         return;
       }
@@ -843,12 +1162,9 @@ function getWaveEasing(number) {
   return 1 - (1 - lateWaveEasing) * Math.min(progress, 1);
 }
 
-// PLAN (levels): the number of zombies and how fast they spawn also
-// depend on the current level, so each level is harder than the last. The
-// boss wave brings out that level's own boss.
-
 // Sets up a wave: the boss on the last wave, zombies on the others
 function startWave(number) {
+  const level = levels[levelIndex];
   wave.number = number;
   wave.breakTimer = 0;
 
@@ -857,21 +1173,23 @@ function startWave(number) {
     wave.spawnTimer = minionDelay;
     spawnBoss();
   } else {
-    let count = baseZombieCount + zombieCountPerWave * number;
+    let count = (baseZombieCount + zombieCountPerWave * number) * level.countScale;
     wave.zombiesToSpawn = Math.round(count * getWaveEasing(number));
     wave.spawnTimer = 1; // short pause so the banner can be read
   }
-  showBanner("WAVE " + number);
+  showBanner(number === 1 ? level.name : "WAVE " + number);
   playSound(sounds.roundStart);
 }
 
 // Spawns zombies, then rests and starts the next wave once they are gone
 function updateWave(dt) {
+  const level = levels[levelIndex];
+
   // Boss wave: keep a few zombies coming until the boss is dead
   if (boss) {
     wave.spawnTimer -= dt;
     if (wave.spawnTimer <= 0 && zombies.length < minionMax) {
-      spawnZombie(minionSpeed);
+      spawnZombie(pickZombieType(level.minions), minionSpeed);
       wave.spawnTimer = minionDelay;
     }
     return;
@@ -889,34 +1207,44 @@ function updateWave(dt) {
   // Normal wave: spawn zombies one at a time
   if (wave.zombiesToSpawn > 0) {
     wave.spawnTimer -= dt;
-    if (wave.spawnTimer <= 0 && zombies.length < maxZombiesAlive) {
-      spawnZombie(zombieStartSpeed + zombieSpeedPerWave * (wave.number - 1));
+    if (wave.spawnTimer <= 0 && zombies.length < level.maxAlive) {
+      const type = pickZombieType(level.waves[wave.number - 1]);
+      spawnZombie(type, zombieStartSpeed + zombieSpeedPerWave * (wave.number - 1));
       wave.zombiesToSpawn--;
       let delay = Math.max(minSpawnDelay, baseSpawnDelay - spawnDelayPerWave * wave.number);
-      wave.spawnTimer = delay / getWaveEasing(wave.number);
+      wave.spawnTimer = delay / (getWaveEasing(wave.number) * level.spawnRate);
     }
   } else if (zombies.length === 0) {
-    // PLAN (perks): when a wave is cleared, the game pauses and shows three
-    // different random perks to choose from. Clicking one gives the player
-    // that perk, then the game carries on with the normal break before the
-    // next wave.
     wave.breakTimer = breakTime; // wave cleared
-    if (healOnWaveClear > 0 && player.health < playerMaxHealth) {
-      player.health = Math.min(playerMaxHealth, player.health + healOnWaveClear);
+    if (healOnWaveClear > 0 && player.health < player.maxHealth) {
+      player.health = Math.min(player.maxHealth, player.health + healOnWaveClear);
       showBanner("+" + healOnWaveClear + " HEART", powerupTypes.health.color);
       playSound(sounds.healthPickup);
     }
+    showPerkChoice(); // the break starts counting once a perk is picked
   }
 }
 
-// PLAN (zombie types): each new zombie is created as one of the zombie
-// types, and takes its toughness, speed and picture from that type. Which
-// type appears is picked at random, using how common each type is meant to
-// be on the current wave.
+// Picks a type for the next zombie. A type that hasn't been seen yet this
+// run goes first, and shows its hint.
+function pickZombieType(weights) {
+  const newType = Object.keys(weights).find((type) => !seenTypes.has(type));
+  if (!newType) {
+    return pickWeighted(weights);
+  }
+  seenTypes.add(newType);
+  if (zombieTypes[newType].hint) {
+    zombieHint = { text: zombieTypes[newType].hint, timeLeft: zombieHintTime };
+  }
+  return newType;
+}
 
 // Adds a zombie just outside the arena, a fair distance from the player.
-// speed is a fraction of playerSpeed, such as 0.9 for 90%.
-function spawnZombie(speed) {
+// typeName is a name from zombieTypes, and speed is a fraction of
+// playerSpeed, such as 0.9 for 90%.
+function spawnZombie(typeName, speed) {
+  const type = zombieTypes[typeName];
+
   // The player can only be near one or two edges, so this finds a good
   // spot very quickly
   let spot;
@@ -931,8 +1259,15 @@ function spawnZombie(speed) {
   zombies.push({
     x: spot.x,
     y: spot.y,
-    radius: zombieRadius,
-    speed: playerSpeed * zombieSpeedFraction,
+    type: type,
+    radius: type.radius,
+    health: type.health,
+    speed: playerSpeed * zombieSpeedFraction * type.speed,
+    pushX: 0, // knockback, in pixels per second
+    pushY: 0,
+    hitFlash: 0,
+    runState: "walk", // only used by runners: "walk", "sprint" or "rest"
+    runTimer: random(runnerWalkTime * 0.5, runnerWalkTime), // so they don't all sprint together
     dead: false,
   });
 }
@@ -952,19 +1287,17 @@ function randomEdgePosition() {
   return { x: -spawnOffset, y: random(0, arenaHeight) }; // left
 }
 
-// PLAN (knockback and zombie types): changes to how zombies move.
-// Knockback: a hit pushes a tough zombie back the way the shot was going,
-// and the push fades out quickly. A zombie that is hit but not killed
-// flashes white for a moment so the player knows the hit landed.
-// Runners switch back and forth between sprinting and resting.
-// Tanks push other zombies aside instead of being pushed by them.
-// Exploders blow up when they reach the player. The explosion shakes the
-// screen, hurts the player if they are close, and damages and pushes away
-// any other zombies nearby.
-
 function updateZombies(dt) {
   for (const zombie of zombies) {
-    walkToward(zombie, player, zombie.speed, dt);
+    walkToward(zombie, player, getZombieSpeed(zombie, dt), dt);
+
+    // Knockback fades out a little more every frame
+    zombie.x += zombie.pushX * dt;
+    zombie.y += zombie.pushY * dt;
+    const fade = Math.exp(-knockbackFade * dt);
+    zombie.pushX *= fade;
+    zombie.pushY *= fade;
+    zombie.hitFlash = Math.max(0, zombie.hitFlash - dt);
   }
 
   // Compare every pair once and push apart the ones that overlap
@@ -975,12 +1308,21 @@ function updateZombies(dt) {
   }
 
   for (const zombie of zombies) {
-    if (boss) {
+    if (zombie.dead) {
+      continue; // killed by an explosion earlier in this loop
+    }
+    if (boss && !boss.underground) {
       pushZombieOffBoss(zombie);
     }
     pushOutOfTrees(zombie);
     if (circlesTouch(zombie, player)) {
-      hurtPlayer(zombieDamage);
+      if (zombie.type.blastRadius) {
+        // Reached the player: blows itself up, for no points
+        zombie.dead = true;
+        explode(zombie);
+      } else {
+        hurtPlayer(zombieDamage);
+      }
     }
     if (mode !== "playing") {
       return;
@@ -988,28 +1330,65 @@ function updateZombies(dt) {
   }
 }
 
+// How fast a zombie moves right now. Runners change speed as they switch
+// between walking, sprinting and resting.
+function getZombieSpeed(zombie, dt) {
+  if (!zombie.type.runs) {
+    return zombie.speed;
+  }
+
+  zombie.runTimer -= dt;
+  if (zombie.runTimer <= 0) {
+    if (zombie.runState === "walk") {
+      zombie.runState = "sprint";
+      zombie.runTimer = runnerSprintTime;
+      playSound(sounds.runnerSprint);
+    } else if (zombie.runState === "sprint") {
+      zombie.runState = "rest";
+      zombie.runTimer = runnerRestTime;
+    } else {
+      zombie.runState = "walk";
+      zombie.runTimer = runnerWalkTime;
+    }
+  }
+
+  if (zombie.runState === "sprint") {
+    return playerSpeed * runnerSprintSpeed;
+  }
+  if (zombie.runState === "rest") {
+    return playerSpeed * runnerRestSpeed;
+  }
+  return zombie.speed;
+}
+
 // Plays groans at random intervals: zombie groans while any zombies are
-// alive, and Brute groans while the Brute is alive
+// alive, and boss groans while a boss is alive
 function updateGroans(dt) {
   if (zombies.length > 0) {
     groanTimer -= dt;
     if (groanTimer <= 0) {
-      playRandomSound(sounds.groans);
+      const tankNearby = zombies.some((zombie) => zombie.type.heavy);
+      if (tankNearby && Math.random() < 0.5) {
+        playSound(sounds.tankGroan);
+      } else {
+        playRandomSound(sounds.groans);
+      }
       groanTimer = random(groanMinDelay, groanMaxDelay);
     }
   }
 
-  // The Brute stays quiet while stunned, so it doesn't talk over its stunned sound
+  // Bosses stay quiet while stunned, so they don't talk over the stunned sound
   if (boss && boss.state !== "stunned") {
-    bruteGroanTimer -= dt;
-    if (bruteGroanTimer <= 0) {
-      playSound(sounds.bruteGroan);
-      bruteGroanTimer = random(bruteGroanMinDelay, bruteGroanMaxDelay);
+    bossGroanTimer -= dt;
+    if (bossGroanTimer <= 0) {
+      playSound(boss.type.groanSound);
+      bossGroanTimer = random(bossGroanMinDelay, bossGroanMaxDelay);
     }
   }
 }
 
-// Pushes two overlapping zombies away from each other
+// Pushes two overlapping zombies away from each other. A heavy zombie
+// doesn't budge, so the other one takes all of the push.
 function pushApart(a, b) {
   const overlap = a.radius + b.radius - distance(a, b);
   if (overlap <= 0) {
@@ -1023,13 +1402,19 @@ function pushApart(a, b) {
 
   // Each one moves only part of the way, which looks soft instead of jittery
   const push = overlap * 0.25;
-  a.x -= direction.x * push;
-  a.y -= direction.y * push;
-  b.x += direction.x * push;
-  b.y += direction.y * push;
+  let shareA = 1;
+  let shareB = 1;
+  if (a.type.heavy !== b.type.heavy) {
+    shareA = a.type.heavy ? 0 : 2;
+    shareB = 2 - shareA;
+  }
+  a.x -= direction.x * push * shareA;
+  a.y -= direction.y * push * shareA;
+  b.x += direction.x * push * shareB;
+  b.y += direction.y * push * shareB;
 }
 
-// The Brute is heavy, so only the zombie moves
+// Bosses are heavy, so only the zombie moves
 function pushZombieOffBoss(zombie) {
   const overlap = zombie.radius + boss.radius - distance(zombie, boss);
   if (overlap <= 0) {
@@ -1040,32 +1425,110 @@ function pushZombieOffBoss(zombie) {
   zombie.y += away.y * overlap;
 }
 
-// PLAN (combo, tanks, gun drops, exploders): extra things that happen
-// when a zombie dies:
-// - The combo goes up by one and its countdown starts again. Points are
-//   added based on the zombie type and the current multiplier, and the
-//   points float up from where it died.
-// - A tank dying shakes the screen.
-// - An exploder dying explodes.
-// - There is a small chance of the rare gun upgrade dropping, separate
-//   from the normal power-up drops, unless the player already has the
-//   best gun.
-// If two seconds pass without a kill, the combo ends.
+// Takes health from a zombie. direction is the way the hit was going, which
+// is where a zombie that survives gets pushed.
+function damageZombie(zombie, damage, direction) {
+  if (zombie.dead) {
+    return;
+  }
+  zombie.health -= damage;
+  if (zombie.health <= 0) {
+    killZombie(zombie);
+    return;
+  }
+
+  zombie.hitFlash = hitFlashTime;
+  spawnParticles(zombie.x, zombie.y, 4, ["#8fb573", "#8d1b1d"], 110);
+  if (!zombie.type.heavy) {
+    zombie.pushX = direction.x * knockbackSpeed;
+    zombie.pushY = direction.y * knockbackSpeed;
+  }
+}
+
+// Blows up an exploder, hurting the player and any zombies in range. The
+// exploder must already be marked dead. Other exploders that die in the
+// blast explode too, so chain reactions are possible.
+function explode(zombie) {
+  const blast = { x: zombie.x, y: zombie.y, radius: zombie.type.blastRadius };
+  playSound(sounds.explosion);
+  shakeScreen(0.35, 8);
+  // Fast enough for the furthest particles to reach the edge of the blast
+  spawnParticles(blast.x, blast.y, 45, ["#ffea00", "#ff9f1c", "#e5383b", "#4a4e57"], blast.radius * 4);
+
+  if (circlesTouch(blast, player)) {
+    hurtPlayer(zombieDamage);
+  }
+  for (const other of zombies) {
+    if (!other.dead && circlesTouch(blast, other)) {
+      damageZombie(other, explosionDamage, directionTo(blast, other));
+    }
+  }
+}
+
+// The points multiplier for the current combo, from 1 to maxMultiplier
+function getMultiplier() {
+  return Math.min(maxMultiplier, 1 + Math.floor(combo / killsPerMultiplier));
+}
+
+// How much faster the gun fires because of the combo: 0.06 means 6%
+function getFireRateBonus() {
+  return (getMultiplier() - 1) * fireRatePerStep;
+}
+
+// Adds one kill to the combo
+function addToCombo() {
+  combo++;
+  bestCombo = Math.max(bestCombo, combo);
+  comboTimer = player.comboTime;
+}
+
+function updateCombo(dt) {
+  comboTimer -= dt;
+  if (comboTimer <= 0) {
+    combo = 0;
+  }
+}
+
+// Adds to the score, and shows the points floating up from (x, y)
+function addPoints(points, x, y) {
+  score += points;
+  floatingTexts.push({ text: "+" + points, x: x, y: y - 14, life: floatingTextTime });
+}
 
 // Only marks the zombie as dead. Removing items from an array while a loop
 // is going through it causes bugs, so update removes them afterwards.
 function killZombie(zombie) {
   zombie.dead = true;
   kills++;
-  playSound(sounds.zombieDies);
+  addToCombo();
+  addPoints(zombie.type.points * getMultiplier(), zombie.x, zombie.y);
+  playSound(zombie.type.heavy ? sounds.tankDies : sounds.zombieDies);
   spawnParticles(zombie.x, zombie.y, 12, ["#8fb573", "#66874f", "#8d1b1d"], 140);
 
-  const dropChance = Math.min(baseDropChance + dropChancePerKill * killsSinceDrop, maxDropChance);
+  if (zombie.type.heavy) {
+    shakeScreen(0.25, 5);
+  }
+
+  // The rare gun upgrade is separate from the normal power-ups
+  killsSinceUpgrade++;
+  const hasBestGun = player.gun === guns.length - 1;
+  if (!hasBestGun && Math.random() < upgradeChancePerKill * killsSinceUpgrade) {
+    killsSinceUpgrade = 0;
+    spawnPickup("gunUpgrade", zombie.x, zombie.y);
+  }
+
+  const dropChance =
+    Math.min(baseDropChance + dropChancePerKill * killsSinceDrop, maxDropChance) * player.dropBonus;
   if (Math.random() < dropChance) {
     killsSinceDrop = 0;
     spawnPickup(chooseDropType(), zombie.x, zombie.y);
   } else {
     killsSinceDrop++;
+  }
+
+  // Last, because the blast can kill more zombies
+  if (zombie.type.blastRadius) {
+    explode(zombie);
   }
 }
 
@@ -1074,7 +1537,7 @@ function killZombie(zombie) {
 // - Health never drops at full health, and is twice as likely on the last heart
 // - The type that dropped last time can't drop again
 function chooseDropType() {
-  const ammoLeft = (player.mag + player.reserve) / (magSize + maxReserve);
+  const ammoLeft = (player.mag + player.reserve) / (getMagSize() + guns[player.gun].maxReserve);
 
   const weights = {
     maxAmmo: ammoLeft > 0.75 ? 0 : dropWeights.maxAmmo * (1.5 - ammoLeft),
@@ -1082,7 +1545,7 @@ function chooseDropType() {
     rapid: dropWeights.rapid,
     piercing: dropWeights.piercing,
   };
-  if (player.health === playerMaxHealth) {
+  if (player.health === player.maxHealth) {
     weights.health = 0;
   } else if (player.health === 1) {
     weights.health *= 2;
@@ -1091,24 +1554,8 @@ function chooseDropType() {
     weights[lastDropType] = 0;
   }
 
-  // Pick a random point along all the weights added together, then find
-  // which type's share that point landed in
-  let total = 0;
-  for (const type in weights) {
-    total += weights[type];
-  }
-  let roll = Math.random() * total;
-  for (const type in weights) {
-    roll -= weights[type];
-    if (roll < 0) {
-      lastDropType = type;
-      return type;
-    }
-  }
-
-  // Only reached through rounding, so fall back to a type that is always allowed
-  lastDropType = "piercing";
-  return "piercing";
+  lastDropType = pickWeighted(weights);
+  return lastDropType;
 }
 
 // =============================================================
@@ -1121,7 +1568,7 @@ function spawnPickup(type, x, y) {
     x: x,
     y: y,
     radius: pickupRadius,
-    timeLeft: pickupLifetime,
+    timeLeft: type === "gunUpgrade" ? upgradeLifetime : pickupLifetime,
   };
   // Make sure it lands somewhere the player can reach and see
   pushOutOfTrees(pickup);
@@ -1144,12 +1591,15 @@ function updatePickups(dt) {
 }
 
 function collectPickup(type) {
+  if (type === "gunUpgrade") {
+    upgradeGun();
+    return;
+  }
+
   if (type === "maxAmmo") {
-    player.mag = magSize;
-    player.reserve = maxReserve;
-    player.reloadTimer = 0;
+    refillAmmo();
   } else if (type === "health") {
-    player.health = Math.min(playerMaxHealth, player.health + 1);
+    player.health = Math.min(player.maxHealth, player.health + 1);
   } else if (type === "rapid") {
     player.rapidTimer = powerupDuration;
   } else if (type === "piercing") {
@@ -1181,23 +1631,67 @@ function updateEmergencyAmmo(dt) {
 }
 
 // =============================================================
-// Boss: the Brute
+// Perks
 // =============================================================
 
-// The boss is a state machine: it is always in exactly one state, and each
-// state decides what to do and which state comes next.
-//
-//   enter -> chase -> windup -> charge --hit a tree--> stunned -> recover -> chase
-//                                      \--hit a wall-------------> recover -> chase
-//
-// If no trees are left, hitting a wall stuns it too.
+// Pauses the game and shows up to three random perks to choose from
+function showPerkChoice() {
+  const available = Object.keys(perkTypes).filter((name) => getPerkCount(name) < perkTypes[name].max);
+  const offered = [];
+  while (offered.length < perksOffered && available.length > 0) {
+    const index = Math.floor(Math.random() * available.length);
+    offered.push(available.splice(index, 1)[0]); // splice removes it, so it can't repeat
+  }
+  if (offered.length === 0) {
+    return; // the player already has everything
+  }
 
-// PLAN (new bosses): each level ends with its own boss. Every boss works
-// like the Brute: it moves through a set of stages, like chasing, warning
-// the player, attacking and being stunned, and it has a weak point or rule
-// that teaches the player how to beat it. The Brute stays as the first
-// level's boss. Each new boss has its own health, picture, stages and
-// hints, and the boss health bar fills based on that boss's health.
+  const cards = document.getElementById("perkCards");
+  cards.innerHTML = "";
+  for (const name of offered) {
+    cards.appendChild(createPerkCard(name));
+  }
+  setMode("perks");
+}
+
+function createPerkCard(name) {
+  const perk = perkTypes[name];
+  const card = document.createElement("button");
+  card.className = "perkCard";
+  card.innerHTML =
+    '<img src="assets/sprites/' + perk.image + '" alt="">' +
+    '<span class="perkName">' + perk.name + "</span>" +
+    "<span>" + perk.text + "</span>" +
+    '<span class="perkCount">' + getPerkCount(name) + "/" + perk.max + " taken</span>";
+  card.addEventListener("click", function () {
+    pickPerk(name);
+  });
+  return card;
+}
+
+function getPerkCount(name) {
+  return player.perks[name] || 0;
+}
+
+// Gives the player a perk and carries on with the game
+function pickPerk(name) {
+  if (mode !== "perks" || modeTime < perkPickDelay) {
+    return;
+  }
+  player.perks[name] = getPerkCount(name) + 1;
+  perkTypes[name].apply();
+  playSound(sounds.perkSelect);
+  setMode("playing");
+  showBanner(perkTypes[name].name, "#ffd166");
+}
+
+// =============================================================
+// Bosses
+// =============================================================
+
+// Every boss is a state machine: it is always in exactly one state, and
+// each state decides what to do and which state comes next. This part is
+// shared by all of them, and each boss has its own section below.
 //
 // Boss design template (copy this for each new boss):
 //   Name:
@@ -1218,18 +1712,64 @@ function updateEmergencyAmmo(dt) {
 //   How does the player know an attack is coming?
 //   What is the safe way to deal damage, and what is the risky way?
 //   How does it use the level's obstacles?
+//
+// To add one, give it an entry here and name it as a level's boss.
+// - contactDamage: hearts lost by touching it
+// - weakStates: the states where its weak spot can be hit
+// - stateSounds: sounds that play when it switches to a state
+// - drawGround: optional, drawn underneath all of the characters
+const bossTypes = {
+  brute: {
+    name: "THE BRUTE",
+    health: bruteHealth,
+    radius: bruteRadius,
+    points: 1000,
+    contactDamage: bruteDamage,
+    weakStates: ["stunned"],
+    stateSounds: { windup: sounds.bruteChargeUp },
+    groanSound: sounds.bruteGroan,
+    dieSound: sounds.bruteDies,
+    deathColors: ["#7d8597", "#7a9c5c", "#8d1b1d"],
+    update: updateBrute,
+    draw: drawBrute,
+    getWeakSpot: getBruteWeakSpot,
+    getHint: getBruteHint,
+  },
+  gravedigger: {
+    name: "THE GRAVEDIGGER",
+    health: diggerHealth,
+    radius: diggerRadius,
+    points: 2000,
+    contactDamage: 1,
+    weakStates: ["winded", "stunned"],
+    stateSounds: { throw: sounds.diggerThrow, dig: sounds.diggerDig },
+    groanSound: sounds.diggerGroan,
+    dieSound: sounds.diggerDies,
+    deathColors: ["#3a3448", "#272233", "#ffea00"],
+    update: updateGravedigger,
+    draw: drawGravedigger,
+    drawGround: drawGravediggerGround,
+    getWeakSpot: getLantern,
+    getHint: getGravediggerHint,
+  },
+};
 
+// Brings out the current level's boss
 function spawnBoss() {
+  const type = bossTypes[levels[levelIndex].boss];
   boss = {
+    type: type,
     x: arenaWidth / 2,
     y: -40, // just above the arena
-    radius: bossRadius,
-    health: bossHealth,
+    radius: type.radius,
+    health: type.health,
     state: "enter",
     stateTime: 0, // seconds spent in this state
-    chargeDirection: { x: 0, y: 1 },
     facingLeft: false,
     hitFlash: 0,
+    chargeDirection: { x: 0, y: 1 }, // only used by the Brute
+    underground: false, // only used by the Gravedigger
+    hasThrown: false, // the same
   };
 }
 
@@ -1238,8 +1778,8 @@ function setBossState(state) {
   boss.state = state;
   boss.stateTime = 0;
 
-  if (state === "windup") {
-    playSound(sounds.bruteChargeUp); // the warning before a charge
+  if (boss.type.stateSounds[state]) {
+    playSound(boss.type.stateSounds[state]);
   }
   if (state === "stunned") {
     bruteStunnedSound = playSound(sounds.bruteStunned);
@@ -1256,11 +1796,64 @@ function updateBoss(dt) {
 
   if (boss.state === "enter") {
     // Walk onto the map from the top
-    boss.y += bossChaseSpeed * dt;
+    boss.y += bossEnterSpeed * dt;
     if (boss.y >= boss.radius + 10) {
       setBossState("chase");
     }
-  } else if (boss.state === "chase") {
+  } else {
+    boss.type.update(dt);
+  }
+
+  if (!boss.underground && circlesTouch(boss, player)) {
+    hurtPlayer(boss.type.contactDamage);
+  }
+}
+
+// True while there is a boss and its weak spot can be hit
+function isWeakSpotOpen() {
+  return boss !== null && boss.type.weakStates.includes(boss.state);
+}
+
+// Takes health from the boss, and ends the level when it runs out.
+// (x, y) is where it was hit.
+function hurtBoss(damage, x, y) {
+  // The same slash or bullet may have just set off an exploder that killed
+  // the player. Dying comes first, so the boss can't be beaten after that.
+  if (mode !== "playing") {
+    return;
+  }
+  boss.health -= damage;
+  boss.hitFlash = 0.08;
+  playSound(sounds.weakSpotHit);
+  spawnParticles(x, y, 8, ["#ffea00", "#ff5c5c", "#8d1b1d"], 160);
+
+  if (boss.health <= 0) {
+    kills++;
+    addToCombo();
+    addPoints(boss.type.points, boss.x, boss.y);
+    stopBruteStunnedSound();
+    playSound(boss.type.dieSound);
+    spawnParticles(boss.x, boss.y, 60, boss.type.deathColors, 260);
+    shakeScreen(0.6, 10);
+    boss = null;
+    completeLevel();
+  }
+}
+
+// =============================================================
+// Boss: the Brute
+// =============================================================
+
+// The Brute's states:
+//
+//   enter -> chase -> windup -> charge --hit a tree--> stunned -> recover -> chase
+//                                      \--hit a wall-------------> recover -> chase
+//
+// If no trees are left, hitting a wall stuns it too.
+
+// Runs the Brute's current state for one frame
+function updateBrute(dt) {
+  if (boss.state === "chase") {
     boss.facingLeft = player.x < boss.x;
     walkToward(boss, player, bossChaseSpeed, dt);
     keepInsideArena(boss);
@@ -1289,10 +1882,6 @@ function updateBoss(dt) {
     if (boss.stateTime >= recoverTime) {
       setBossState("chase");
     }
-  }
-
-  if (circlesTouch(boss, player)) {
-    hurtPlayer(bossDamage);
   }
 }
 
@@ -1339,8 +1928,8 @@ function bossHitWall() {
   return hitSide || hitTopOrBottom;
 }
 
-// The weak spot is on the boss's back: the opposite side from its charge
-function getWeakSpot() {
+// The weak spot is on the Brute's back: the opposite side from its charge
+function getBruteWeakSpot() {
   return {
     x: boss.x - boss.chargeDirection.x * weakSpotOffset,
     y: boss.y - boss.chargeDirection.y * weakSpotOffset,
@@ -1348,29 +1937,145 @@ function getWeakSpot() {
   };
 }
 
-// Takes one health from the boss and wins the game when it reaches 0
-function hurtBoss(bullet) {
-  boss.health--;
-  boss.hitFlash = 0.08;
-  spawnParticles(bullet.x, bullet.y, 8, ["#ffea00", "#ff5c5c", "#8d1b1d"], 160);
+// =============================================================
+// Boss: the Gravedigger
+// =============================================================
 
-  if (boss.health <= 0) {
-    kills++;
-    stopBruteStunnedSound();
-    playSound(sounds.bruteDies);
-    spawnParticles(boss.x, boss.y, 60, ["#7d8597", "#7a9c5c", "#8d1b1d"], 260);
-    shakeScreen(0.6, 10);
-    boss = null;
-    // PLAN (levels, combo): beating the boss adds its points to the score.
-    // Then, if there is another level, a "level complete" screen shows the
-    // score so far and the next level starts. Only beating the last level
-    // wins the game.
-    // Starting the next level clears away all zombies, bullets and pickups,
-    // builds the new map with its own ground and obstacles, and refills the
-    // player's health. The player keeps their perks, gun, score and best
-    // combo.
-    endGame("won");
+//   Name:              The Gravedigger
+//   Level:             2, The Graveyard
+//   Look:              a hooded figure with a shovel and a glowing lantern
+//   Health:            30
+//   Movement:          walks slowly, then digs and chases underground
+//   Attacks:           throws a fan of bones (shakes with a "!" first), and
+//                      bursts out of the ground (a red circle shows where)
+//   Weak point / rule: his lantern, only while he is out of breath after
+//                      bursting out. Bursting out into a gravestone stuns
+//                      him for about twice as long, but breaks the stone.
+//   Minions:           basic zombies and runners
+//   Screen shake on:   bursting out, breaking a gravestone
+//
+// His states:
+//
+//   enter -> chase -> throw -> dig -> burrow -> warn --hit a gravestone--> stunned -> recover -> chase
+//                                                    \--missed------------> winded --> recover -> chase
+
+// Runs the Gravedigger's current state for one frame
+function updateGravedigger(dt) {
+  if (boss.state === "chase") {
+    boss.facingLeft = player.x < boss.x;
+    walkToward(boss, player, diggerWalkSpeed, dt);
+    keepInsideArena(boss);
+    if (boss.stateTime >= diggerWalkTime) {
+      boss.hasThrown = false;
+      setBossState("throw");
+    }
+  } else if (boss.state === "throw") {
+    // Stand still as a warning, throw, then wait a moment before digging
+    if (!boss.hasThrown) {
+      boss.facingLeft = player.x < boss.x;
+    }
+    if (!boss.hasThrown && boss.stateTime >= diggerThrowWarning) {
+      boss.hasThrown = true;
+      throwBones();
+    }
+    if (boss.stateTime >= diggerThrowWarning * 2) {
+      setBossState("dig");
+    }
+  } else if (boss.state === "dig") {
+    spawnParticles(boss.x, boss.y + 30, 1, diggerDirtColors, 120);
+    if (boss.stateTime >= diggerSinkTime) {
+      boss.underground = true;
+      setBossState("burrow");
+    }
+  } else if (boss.state === "burrow") {
+    // Goes straight toward the player, passing under gravestones. Moving no
+    // further than the distance left stops it from jittering around them.
+    const direction = directionTo(boss, player);
+    const travel = Math.min(diggerBurrowSpeed * dt, distance(boss, player));
+    boss.x += direction.x * travel;
+    boss.y += direction.y * travel;
+    keepInsideArena(boss);
+    spawnParticles(boss.x, boss.y, 1, diggerDirtColors, 90);
+    if (boss.stateTime >= diggerBurrowTime) {
+      setBossState("warn"); // stays in this spot from now on
+    }
+  } else if (boss.state === "warn") {
+    if (boss.stateTime >= diggerWarnTime) {
+      burstOut();
+    }
+  } else if (boss.state === "winded") {
+    if (boss.stateTime >= diggerWindedTime) {
+      setBossState("recover");
+    }
+  } else if (boss.state === "stunned") {
+    if (boss.stateTime >= diggerStunTime) {
+      setBossState("recover");
+    }
+  } else if (boss.state === "recover") {
+    if (boss.stateTime >= diggerRecoverTime) {
+      setBossState("chase");
+    }
   }
+}
+
+// Throws a fan of bones, with the middle one going straight at the player
+function throwBones() {
+  const aim = directionTo(boss, player);
+  for (let i = 0; i < boneCount; i++) {
+    const angle = (i - (boneCount - 1) / 2) * boneSpread;
+    bones.push({ x: boss.x, y: boss.y, radius: boneRadius, direction: rotate(aim, angle), spin: 0, dead: false });
+  }
+}
+
+// Moves the bones. Gravestones block them, so they can be used as cover.
+function updateBones(dt) {
+  for (const bone of bones) {
+    bone.x += bone.direction.x * boneSpeed * dt;
+    bone.y += bone.direction.y * boneSpeed * dt;
+    bone.spin += 12 * dt;
+
+    const outside = bone.x < 0 || bone.x > arenaWidth || bone.y < 0 || bone.y > arenaHeight;
+    if (outside) {
+      bone.dead = true;
+    } else if (trees.some((tree) => circlesTouch(bone, tree))) {
+      bone.dead = true;
+      spawnParticles(bone.x, bone.y, 5, ["#f0e6d2", "#aab2c4"], 100);
+    } else if (circlesTouch(bone, player)) {
+      bone.dead = true;
+      hurtPlayer(boneDamage);
+    }
+  }
+  bones = bones.filter((bone) => !bone.dead);
+}
+
+// Comes out of the ground, hurting the player if they are still in the
+// circle. Hitting a gravestone on the way up breaks it and stuns him.
+function burstOut() {
+  boss.underground = false;
+  boss.facingLeft = player.x < boss.x;
+  playSound(sounds.diggerErupt);
+  shakeScreen(0.35, 8);
+  spawnParticles(boss.x, boss.y, 45, diggerDirtColors, 280);
+
+  const blast = { x: boss.x, y: boss.y, radius: diggerBlastRadius };
+  const hitStone = trees.find((tree) => circlesTouch(blast, tree));
+  if (hitStone) {
+    smashTree(hitStone);
+  }
+  setBossState(hitStone ? "stunned" : "winded");
+
+  if (circlesTouch(blast, player)) {
+    hurtPlayer(diggerBlastDamage);
+  }
+}
+
+// The lantern he holds out in front of him
+function getLantern() {
+  return {
+    x: boss.x + (boss.facingLeft ? -lanternOffset.x : lanternOffset.x),
+    y: boss.y + lanternOffset.y,
+    radius: weakSpotRadius,
+  };
 }
 
 // =============================================================
@@ -1397,7 +2102,7 @@ function spawnParticles(x, y, count, colors, speed) {
   }
 }
 
-// Moves particles and shakes the screen. Runs in every mode, so explosions
+// Moves particles and floating points, and shakes the screen. Runs in every mode, so explosions
 // finish behind the win and lose screens.
 function updateEffects(dt) {
   for (const particle of particles) {
@@ -1406,6 +2111,17 @@ function updateEffects(dt) {
     particle.life -= dt;
   }
   particles = particles.filter((particle) => particle.life > 0);
+
+  for (const text of floatingTexts) {
+    text.y -= 32 * dt;
+    text.life -= dt;
+  }
+  floatingTexts = floatingTexts.filter((text) => text.life > 0);
+
+  for (const copy of player.trail) {
+    copy.life -= dt;
+  }
+  player.trail = player.trail.filter((copy) => copy.life > 0);
 
   shake.time = Math.max(0, shake.time - dt);
   if (shake.time > 0) {
@@ -1417,7 +2133,11 @@ function updateEffects(dt) {
   }
 }
 
+// A weak shake never cuts a stronger one short
 function shakeScreen(time, strength) {
+  if (shake.time > 0 && shake.strength > strength) {
+    return;
+  }
   shake.time = time;
   shake.strength = strength;
 }
@@ -1442,33 +2162,84 @@ function showBanner(text, color = "#f0e6d2") {
 function setMode(newMode) {
   mode = newMode;
   modeTime = 0;
-  releaseAllInput();
   for (const name in screens) {
     screens[name].classList.toggle("hidden", name !== newMode);
   }
   updateMusic();
 }
 
-// Clears everything from the last game and puts the trees back
+// Starts a brand-new run: a fresh player with no perks and the first gun,
+// no score or combo, and back to level 1
 function resetGame() {
   player = createPlayer();
+  particles = [];
+  floatingTexts = [];
+  kills = 0;
+  score = 0;
+  combo = 0;
+  comboTimer = 0;
+  bestCombo = 0;
+  killsSinceUpgrade = 0;
+  killsSinceDrop = 0;
+  lastDropType = null;
+  seenTypes = new Set();
+  loadLevel(0);
+}
+
+// Clears the arena and builds a level's map. Everything that carries over
+// between levels is left alone: perks, gun, ammo, score and best combo.
+function loadLevel(index) {
+  levelIndex = index;
   zombies = [];
   bullets = [];
   pickups = [];
-  particles = [];
+  bones = [];
   boss = null;
-  kills = 0;
-  emergencyAmmoTimer = 0;
-  killsSinceDrop = 0;
-  lastDropType = null;
-  groanTimer = random(groanMinDelay, groanMaxDelay);
-  bruteGroanTimer = random(bruteGroanMinDelay, bruteGroanMaxDelay);
-  stopBruteStunnedSound();
   wave.number = 1;
-  // PLAN: starting a brand-new run also resets everything that carries
-  // between levels: back to level 1, no score, no combo, no perks and the
-  // starting gun.
+  emergencyAmmoTimer = 0;
+  zombieHint = { text: "", timeLeft: 0 };
+  groanTimer = random(groanMinDelay, groanMaxDelay);
+  bossGroanTimer = random(bossGroanMinDelay, bossGroanMaxDelay);
+  stopBruteStunnedSound();
+
+  player.x = arenaWidth / 2;
+  player.y = arenaHeight / 2;
+  player.health = player.maxHealth;
+  player.dashTimer = 0;
+  player.trail = [];
+
+  for (const level of levels) {
+    arenaElement.classList.toggle(level.arenaClass, level === levels[index]);
+  }
   buildTrees();
+}
+
+// Called when a boss dies. Shows the level complete screen, or wins the
+// game if that was the last level.
+function completeLevel() {
+  // Don't lose a rare gun upgrade that is still on the ground
+  for (const pickup of pickups) {
+    if (pickup.type === "gunUpgrade") {
+      upgradeGun();
+    }
+  }
+  pickups = [];
+
+  if (levelIndex === levels.length - 1) {
+    endGame("won");
+    return;
+  }
+  document.getElementById("levelTitle").textContent = "LEVEL " + (levelIndex + 1) + " COMPLETE";
+  document.getElementById("nextLevel").textContent = "Next: " + levels[levelIndex + 1].name;
+  fillInStats();
+  bannerElement.classList.remove("show");
+  setMode("levelComplete");
+}
+
+function startNextLevel() {
+  loadLevel(levelIndex + 1);
+  setMode("playing");
+  startWave(1);
 }
 
 function startGame() {
@@ -1494,7 +2265,7 @@ function togglePause() {
   }
 }
 
-// True once the win or lose screen has been up for a moment. Without this,
+// True once the win, lose or level complete screen has been up for a moment. Without this,
 // someone still clicking to shoot when the game ended could hit a button
 // by accident and skip straight past the screen.
 function endScreenReady() {
@@ -1524,27 +2295,34 @@ function drawPortraits() {
   }
 }
 
-// PLAN (levels, combo): the end screens also show the level reached, the
-// score and the best combo, for example "You made it to level 2, wave 4
-// of 10" and "Score: 12,450, Best combo: 23".
-
 // Fills in the end screen text and shows it. result is "won" or "lost".
 function endGame(result) {
   document.getElementById("loseWave").textContent =
-    "You made it to wave " + wave.number + " of " + totalWaves + ".";
-  for (const element of document.querySelectorAll(".killCount")) {
-    element.textContent = "Zombies killed: " + kills;
-  }
+    "You made it to level " + (levelIndex + 1) + ", wave " + wave.number + " of " + totalWaves + ".";
+  fillInStats();
   bannerElement.classList.remove("show");
   setMode(result);
 }
 
-// Plays the win jingle once the win screen has been up for winJingleDelay
-// seconds. Leaving the win screen before then means it never plays.
-function updateWinJingle() {
-  const justPassedDelay = modeTime >= winJingleDelay && previousModeTime < winJingleDelay;
-  if (mode === "won" && justPassedDelay) {
-    playSound(sounds.gameWin);
+// Fills in the score lines on the win, lose and level complete screens
+function fillInStats() {
+  for (const element of document.querySelectorAll(".stats")) {
+    element.textContent =
+      "Score: " + formatNumber(score) + ", Best combo: " + bestCombo + ", Zombies killed: " + kills;
+  }
+}
+
+// Adds commas, so 12450 becomes "12,450"
+function formatNumber(number) {
+  return number.toLocaleString("en-US");
+}
+
+// Plays a screen's sound once it has been up for that sound's delay.
+// Leaving the screen before then means it never plays.
+function updateScreenSound() {
+  const entry = screenSounds[mode];
+  if (entry && modeTime >= entry.delay && previousModeTime < entry.delay) {
+    playSound(entry.sound);
   }
 }
 
@@ -1562,7 +2340,7 @@ function update(dt) {
 
   previousModeTime = modeTime;
   modeTime += dt;
-  updateWinJingle();
+  updateScreenSound();
   updateEffects(dt);
   if (mode !== "playing") {
     return;
@@ -1576,6 +2354,7 @@ function update(dt) {
   }
 
   updateZombies(dt);
+  zombies = zombies.filter((zombie) => !zombie.dead); // exploders that went off
   if (mode !== "playing") {
     return;
   }
@@ -1586,6 +2365,13 @@ function update(dt) {
     return;
   }
 
+  updateBones(dt);
+  if (mode !== "playing") {
+    return;
+  }
+
+  updateCombo(dt);
+  zombieHint.timeLeft = Math.max(0, zombieHint.timeLeft - dt);
   updatePickups(dt);
   updateWave(dt);
 }
@@ -1605,9 +2391,13 @@ function draw() {
     return;
   }
 
+  if (boss && boss.type.drawGround) {
+    boss.type.drawGround();
+  }
   for (const pickup of pickups) {
     drawPickup(pickup);
   }
+  drawTrail();
 
   // Characters are drawn from top to bottom, so lower (closer) ones
   // overlap the others
@@ -1615,19 +2405,29 @@ function draw() {
   for (const zombie of zombies) {
     characters.push({ y: zombie.y, draw: () => drawZombie(zombie) });
   }
-  if (boss) {
-    characters.push({ y: boss.y, draw: drawBoss });
+  if (boss && !boss.underground) {
+    characters.push({ y: boss.y, draw: boss.type.draw });
   }
   characters.sort((a, b) => a.y - b.y);
   for (const character of characters) {
     character.draw();
   }
+  drawSlash();
 
   for (const bullet of bullets) {
     drawBullet(bullet);
   }
+  for (const bone of bones) {
+    drawBone(bone);
+  }
   for (const particle of particles) {
     drawParticle(particle);
+  }
+  for (const text of floatingTexts) {
+    ctx.globalAlpha = Math.min(1, (text.life / floatingTextTime) * 2);
+    drawText(text.text, text.x + 1, text.y + 1, 15, "#15120f");
+    drawText(text.text, text.x, text.y, 15, "#ffd166");
+    ctx.globalAlpha = 1;
   }
 }
 
@@ -1642,7 +2442,8 @@ function getPixelSize(sprite) {
 }
 
 // Returns a copy of an image with every pixel filled in one color, keeping
-// its shape. Used for the Brute's white hit flash and red wind-up glow.
+// its shape. Used for white hit flashes, the dash trail and the Brute's red
+// wind-up glow.
 // Each copy is made once and kept in tintedImages to reuse.
 const tintedImages = new Map();
 function getTintedImage(image, color) {
@@ -1697,22 +2498,51 @@ function drawShadow(x, y, width) {
   ctx.fillRect(Math.round(x - width / 2), Math.round(y - 3), width, 6);
 }
 
-// PLAN (melee, gun upgrades): drawing changes for the player.
-// The gun picture changes to match the current gun.
-// The melee slash shows as a thick white curved slice in front of the
-// player, in the direction they were aiming. It fades out over a split
-// second.
-// While dashing, the player is drawn slightly see-through with a short
-// trail behind them.
+// Draws the faint copies of the player left behind by a dash
+function drawTrail() {
+  for (const copy of player.trail) {
+    ctx.globalAlpha = (copy.life / trailTime) * 0.4;
+    drawSprite(sprites.player, copy.x, copy.y, copy.flip, "#6fd6ff");
+  }
+  ctx.globalAlpha = 1;
+}
 
-// Draws the player and their gun. The player blinks after being hit by
-// skipping every other tenth of a second.
+// Draws the melee slash: a white curved slice that fades out
+function drawSlash() {
+  if (player.slashTimer <= 0) {
+    return;
+  }
+  const reach = player.meleeReach;
+  const tipX = Math.cos(meleeHalfAngle) * reach;
+  const tipY = Math.sin(meleeHalfAngle) * reach;
+
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.rotate(Math.atan2(player.slashAim.y, player.slashAim.x));
+  ctx.globalAlpha = player.slashTimer / slashShowTime;
+  ctx.fillStyle = "#ffffff";
+  // The outside edge is part of a circle, and the inside edge is a flatter
+  // curve between the same two tips
+  ctx.beginPath();
+  ctx.arc(0, 0, reach, -meleeHalfAngle, meleeHalfAngle);
+  ctx.lineTo(tipX, tipY);
+  ctx.quadraticCurveTo(reach * 0.85, 0, tipX, -tipY);
+  ctx.fill();
+  ctx.restore();
+}
+
+// Draws the player and their gun, slightly see-through while dashing. The
+// player blinks after being hit by skipping every other tenth of a second.
 function drawPlayer() {
-  const blinking = player.invulnerableTimer > 0 && mode === "playing";
+  const dashing = player.dashTimer > 0;
+  // A dash also gives a moment of safe time, but shouldn't cause blinking
+  const blinking = player.invulnerableTimer > dashSafeTime && !dashing && mode === "playing";
   if (blinking && Math.floor(player.invulnerableTimer * 10) % 2 === 0) {
     return;
   }
 
+  const gunImage = guns[player.gun].image;
+  ctx.globalAlpha = dashing ? 0.6 : 1;
   drawShadow(player.x, player.y + 16, 24);
   drawSprite(sprites.player, player.x, player.y, player.aim.x < 0);
 
@@ -1720,6 +2550,9 @@ function drawPlayer() {
   ctx.save();
   ctx.translate(player.x, player.y + 5);
   ctx.rotate(Math.atan2(player.aim.y, player.aim.x));
+  if (player.aim.x < 0) {
+    ctx.scale(1, -1); // stops the gun from being upside down when facing left
+  }
   if (isLoaded(gunImage)) {
     ctx.drawImage(gunImage, 6, -3, 16, 5);
   }
@@ -1727,14 +2560,29 @@ function drawPlayer() {
     ctx.drawImage(muzzleFlashImage, 22, -5, 9, 9);
   }
   ctx.restore();
+  ctx.globalAlpha = 1;
 }
 
-// PLAN (zombie types): each zombie is drawn with its own type's picture.
-// A zombie that has just been hit but not killed flashes white. Tougher
-// versions on later levels are drawn in a different colour.
+// Draws a zombie with its type's picture, flashing white when it is hit
 function drawZombie(zombie) {
-  drawShadow(zombie.x, zombie.y + 16, 24);
-  drawSprite(sprites.zombie, zombie.x, zombie.y, player.x < zombie.x);
+  const sprite = sprites[zombie.type.sprite];
+  const width = zombie.radius * 2;
+  drawShadow(zombie.x, zombie.y + zombie.radius + 4, width);
+  drawSprite(sprite, zombie.x, zombie.y, player.x < zombie.x, zombie.hitFlash > 0 ? "#ffffff" : null);
+}
+
+// Draws a spinning bone: a bar with two knobs at each end
+function drawBone(bone) {
+  ctx.save();
+  ctx.translate(bone.x, bone.y);
+  ctx.rotate(bone.spin);
+  ctx.fillStyle = "#f0e6d2";
+  ctx.fillRect(-7, -2, 14, 4);
+  ctx.fillRect(-10, -5, 5, 4);
+  ctx.fillRect(-10, 1, 5, 4);
+  ctx.fillRect(5, -5, 5, 4);
+  ctx.fillRect(5, 1, 5, 4);
+  ctx.restore();
 }
 
 // Draws a bullet with a short line behind it so it is easier to see
@@ -1754,7 +2602,7 @@ function drawPickup(pickup) {
     return;
   }
 
-  const image = powerupTypes[pickup.type].image;
+  const image = pickup.type === "gunUpgrade" ? upgradePickup.image : powerupTypes[pickup.type].image;
   if (!isLoaded(image)) {
     return;
   }
@@ -1780,11 +2628,11 @@ function drawParticle(particle) {
   ctx.globalAlpha = 1;
 }
 
-function drawBoss() {
+function drawBrute() {
   drawShadow(boss.x, boss.y + 36, 60);
 
   if (boss.state === "windup") {
-    drawBossWindup();
+    drawBruteWindup();
     return;
   }
 
@@ -1796,8 +2644,8 @@ function drawBoss() {
   }
 }
 
-// Draws the boss shaking and glowing red before a charge
-function drawBossWindup() {
+// Draws the Brute shaking and glowing red before a charge
+function drawBruteWindup() {
   // pulse swings between 0 and 1 to make the red glow throb
   const pulse = 0.5 + 0.5 * Math.sin(boss.stateTime * 20);
   const x = boss.x + random(-2, 2); // shaking with rage
@@ -1821,9 +2669,72 @@ function drawBossWindup() {
   drawText("ROAR!", boss.x, textY, 26, "#ffffff");
 }
 
+// Draws the Gravedigger. While he digs he slides down behind a line in the
+// ground, so he looks like he is sinking into it.
+function drawGravedigger() {
+  if (boss.state === "dig") {
+    const depth = (boss.stateTime / diggerSinkTime) * 76;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(boss.x - 60, boss.y - 60, 120, 96);
+    ctx.clip();
+    drawSprite(sprites.gravedigger, boss.x, boss.y + depth, boss.facingLeft);
+    ctx.restore();
+    return;
+  }
+
+  const aboutToThrow = boss.state === "throw" && !boss.hasThrown;
+  const x = boss.x + (aboutToThrow ? random(-2, 2) : 0);
+  drawShadow(boss.x, boss.y + 36, 54);
+  drawSprite(sprites.gravedigger, x, boss.y, boss.facingLeft, boss.hitFlash > 0 ? "#ffffff" : null);
+
+  if (aboutToThrow) {
+    // Near the top wall there is no room above him, so it goes below
+    const textY = boss.y < 100 ? boss.y + 54 : boss.y - 52;
+    drawText("!", boss.x + 2, textY + 2, 34, "#15120f");
+    drawText("!", boss.x, textY, 34, "#ff5c5c");
+  }
+  if (isWeakSpotOpen()) {
+    drawWeakSpot();
+  }
+  if (boss.state === "stunned") {
+    drawStars();
+  }
+}
+
+// Draws the mound of dirt above him while he is underground, and the red
+// circle that fills up to show where he is about to burst out
+function drawGravediggerGround() {
+  if (!boss.underground) {
+    return;
+  }
+
+  if (boss.state === "warn") {
+    const progress = Math.min(1, boss.stateTime / diggerWarnTime);
+    ctx.fillStyle = "rgba(229, 56, 59, 0.3)";
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, diggerBlastRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#e5383b";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(boss.x, boss.y, diggerBlastRadius * progress, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const x = Math.round(boss.x + random(-1, 1));
+  const y = Math.round(boss.y);
+  ctx.fillStyle = "#4e2f1a";
+  ctx.fillRect(x - 24, y, 48, 12);
+  ctx.fillStyle = "#6b4226";
+  ctx.fillRect(x - 18, y - 8, 36, 12);
+  ctx.fillRect(x - 8, y - 14, 18, 8);
+}
+
 // Draws three circles on top of each other: glow, ring and bright middle
 function drawWeakSpot() {
-  const spot = getWeakSpot();
+  const spot = boss.type.getWeakSpot();
   const pulse = 0.5 + 0.5 * Math.sin(boss.stateTime * 12);
 
   const layers = [
@@ -1856,57 +2767,92 @@ function drawStars() {
 // HUD
 // =============================================================
 
-// PLAN: new things on the HUD:
-// - The hearts grow when the player picks Thick Skin.
-// - The level shows next to the wave, like "Level 2 - Wave 4/10".
-// - The score, and the combo and multiplier while a combo is going.
-// - The current gun's name next to the ammo.
-// - A small bar showing when the dash is ready again.
-// - A hint the first time each new zombie type appears.
-
 // Fills in the hearts, wave, ammo, power-up timers and boss bar
 function updateHud() {
   let hearts = "";
-  for (let i = 0; i < playerMaxHealth; i++) {
+  for (let i = 0; i < player.maxHealth; i++) {
     const file = i < player.health ? "Heart.png" : "Heart_Empty.png";
     hearts += '<img class="heart" src="assets/sprites/' + file + '" alt="">';
   }
   setHtml(document.getElementById("hearts"), hearts);
-  setHtml(document.getElementById("waveText"), "Wave " + wave.number + "/" + totalWaves);
+  setHtml(document.getElementById("waveText"), "Level " + (levelIndex + 1) + " - Wave " + wave.number + "/" + totalWaves);
 
   const reloading = player.reloadTimer > 0;
   const ammo = document.getElementById("ammoText");
-  setHtml(ammo, reloading ? "RELOADING" : player.mag + " / " + player.reserve);
+  const ammoLeft = reloading ? "RELOADING" : player.mag + " / " + player.reserve;
+  setHtml(ammo, '<span class="gunName">' + guns[player.gun].name + "</span> " + ammoLeft);
   ammo.classList.toggle("reloading", reloading);
+
+  // The dash bar fills up as the dash recovers
+  const dashReady = 1 - player.dashWaitTimer / player.dashDelay;
+  const dashFill = document.getElementById("dashFill");
+  dashFill.style.width = dashReady * 100 + "%";
+  dashFill.classList.toggle("ready", dashReady >= 1);
+
+  setHtml(document.getElementById("scoreText"), "SCORE " + formatNumber(score));
+  setHtml(document.getElementById("comboText"), getComboHtml());
 
   const labels = powerupLabel("rapid", player.rapidTimer) + powerupLabel("piercing", player.piercingTimer);
   setHtml(document.getElementById("powerups"), labels);
 
   document.getElementById("bossBar").classList.toggle("hidden", !boss);
   if (boss) {
-    document.getElementById("bossFill").style.width = (boss.health / bossHealth) * 100 + "%";
+    document.getElementById("bossFill").style.width = (boss.health / boss.type.health) * 100 + "%";
+    setHtml(document.getElementById("bossName"), boss.type.name);
   }
 
-  const hint = getBossHint();
+  const hint = getHint();
   const hintElement = document.getElementById("hint");
   setHtml(hintElement, hint);
   hintElement.classList.toggle("hidden", hint === "");
 }
 
-// Returns a tip that explains how to beat the Brute, matching what it is
-// doing right now. Returns "" once the player has hit the weak spot, since
-// they have figured it out by then.
-function getBossHint() {
-  if (!boss || boss.health < bossHealth) {
-    return "";
+// Returns the tip to show right now, or "" for none. Boss tips stop once
+// the player has hit the weak spot, since they have figured it out by then.
+function getHint() {
+  if (boss && boss.health === boss.type.health) {
+    return boss.type.getHint();
   }
+  return zombieHint.timeLeft > 0 ? zombieHint.text : "";
+}
+
+// These explain how to beat each boss, matching what it is doing right now
+function getBruteHint() {
   if (boss.state === "stunned") {
-    return "It's stunned! Shoot the glowing spot on its back.";
+    return "It's stunned! Hit the glowing spot on its back.";
   }
   if (trees.length === 0) {
     return "No trees left! Dodge its charge so it slams into a wall.";
   }
   return "Bullets bounce off its armor. Get a tree between you so its charge smashes into it.";
+}
+
+function getGravediggerHint() {
+  if (boss.state === "stunned") {
+    return "He's stunned! Hit his glowing lantern.";
+  }
+  if (boss.state === "winded") {
+    return "He's out of breath! Hit his glowing lantern, quick!";
+  }
+  if (boss.state === "warn") {
+    return "Get out of the circle!";
+  }
+  if (trees.length === 0) {
+    return "Dodge when he bursts out, then hit his lantern.";
+  }
+  return "When he digs, lead him to a gravestone. Bursting out into one stuns him.";
+}
+
+// Returns the combo lines for the HUD, or "" if there is no combo
+function getComboHtml() {
+  if (combo < 2) {
+    return "";
+  }
+  let html = "COMBO " + combo + " <b>x" + getMultiplier() + "</b>";
+  if (getFireRateBonus() > 0) {
+    html += "<br>+" + Math.round(getFireRateBonus() * 100) + "% FIRE RATE";
+  }
+  return html;
 }
 
 // Returns the HUD label for an active power-up, or "" if it isn't active
@@ -1944,8 +2890,21 @@ document.addEventListener("keydown", function (event) {
     startReload();
   }
 
-  // PLAN (dash): pressing Space during play dashes. Holding it down only
-  // dashes once. The controls list on the start screen gets "Space: Dash".
+  // Holding Space only dashes once
+  if (key === " " && mode === "playing") {
+    event.preventDefault(); // stops Space from scrolling the page
+    if (!event.repeat) {
+      tryToDash();
+    }
+  }
+
+  // 1, 2 and 3 pick a perk card
+  if (mode === "perks" && ["1", "2", "3"].includes(key)) {
+    const card = document.querySelectorAll(".perkCard")[Number(key) - 1];
+    if (card) {
+      card.click();
+    }
+  }
 
   // event.repeat is true for the automatic repeats while a key is held,
   // so holding the key toggles only once
@@ -1963,14 +2922,15 @@ document.addEventListener("mousemove", function (event) {
   mouse.pageY = event.clientY;
 });
 
-// Button 0 is the left button. Clicks on menus should not fire the gun.
+// Button 0 is the left button, which shoots. Button 2 is the right button,
+// which slashes. Clicks on menus should not do either.
 document.addEventListener("mousedown", function (event) {
   if (event.button === 0 && mode === "playing") {
     mouse.down = true;
   }
-  // PLAN (melee): pressing the right mouse button during play swings the
-  // melee slash. The controls list on the start screen gets "Right click:
-  // Melee".
+  if (event.button === 2 && mode === "playing") {
+    tryToSlash();
+  }
 });
 
 document.addEventListener("mouseup", function (event) {
@@ -1989,9 +2949,13 @@ window.addEventListener("blur", function () {
   }
 });
 
-// Stop right clicks in the arena from opening the browser menu
-arenaElement.addEventListener("contextmenu", function (event) {
-  event.preventDefault();
+// Right click is the melee slash, so stop it from opening the browser menu.
+// During play this covers the whole page, since the mouse can be outside the
+// arena while aiming.
+document.addEventListener("contextmenu", function (event) {
+  if (mode === "playing" || arenaElement.contains(event.target)) {
+    event.preventDefault();
+  }
 });
 
 // Menu buttons
@@ -2004,6 +2968,12 @@ for (const button of document.querySelectorAll(".playAgainButton")) {
     }
   });
 }
+
+document.getElementById("nextLevelButton").addEventListener("click", function () {
+  if (endScreenReady()) {
+    startNextLevel();
+  }
+});
 
 for (const button of document.querySelectorAll(".menuButton")) {
   button.addEventListener("click", function () {
@@ -2090,6 +3060,6 @@ function gameLoop(time) {
 
 fitToWindow();
 buildDecorations();
-buildTrees();
+resetGame();
 updateMusic();
 requestAnimationFrame(gameLoop);

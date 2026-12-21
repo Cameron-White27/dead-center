@@ -9,7 +9,11 @@
 <body>
   <main id="game">
     <div id="hud">
-      <div id="hearts"></div>
+      <div>
+        <div id="hearts"></div>
+        <!-- Fills up as the dash recovers -->
+        <div id="dashBar">DASH <div id="dashTrack"><div id="dashFill"></div></div></div>
+      </div>
       <div id="waveText"></div>
       <div id="powerups"></div>
       <div id="ammoText"></div>
@@ -26,9 +30,14 @@
         <div id="bossTrack"><div id="bossFill"></div></div>
       </div>
 
+      <div id="scorePanel">
+        <div id="scoreText"></div>
+        <div id="comboText"></div>
+      </div>
+
       <div id="banner"></div>
 
-      <!-- Boss fight tips, filled in by game.js -->
+      <!-- Tips for bosses and new zombie types, filled in by game.js -->
       <div id="hint" class="hidden"></div>
 
       <!-- Each canvas.portrait is drawn by game.js using the sprite named in data-sprite -->
@@ -40,11 +49,13 @@
             <figure><canvas class="portrait" data-sprite="zombie"></canvas><figcaption>ZOMBIES</figcaption></figure>
             <figure><canvas class="portrait" data-sprite="boss"></canvas><figcaption>THE BRUTE</figcaption></figure>
           </div>
-          <p>Survive 10 waves. Something big is waiting in the last one.</p>
+          <p>Two levels, 10 waves each, and a boss at the end of both.</p>
           <ul class="controls">
             <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</li>
             <li><kbd>Mouse</kbd> Aim</li>
             <li><kbd>Hold left click</kbd> Shoot</li>
+            <li><kbd>Right click</kbd> Melee</li>
+            <li><kbd>Space</kbd> Dash</li>
             <li><kbd>R</kbd> Reload</li>
             <li><kbd>Esc</kbd> Pause</li>
           </ul>
@@ -56,12 +67,30 @@
         <div class="panel">
           <h1>YOU SURVIVED</h1>
           <canvas class="portrait" data-sprite="player"></canvas>
-          <p>The Brute is down.</p>
-          <p class="killCount"></p>
+          <p>The Brute and the Gravedigger are down.</p>
+          <p class="stats"></p>
           <div class="buttons">
             <button class="button playAgainButton">PLAY AGAIN</button>
             <button class="button secondary menuButton">MAIN MENU</button>
           </div>
+        </div>
+      </div>
+
+      <!-- Shown after each wave. game.js adds the three cards. -->
+      <div id="perkScreen" class="screen hidden">
+        <h1>PICK A PERK</h1>
+        <div id="perkCards"></div>
+        <p>Click a card, or press 1, 2 or 3</p>
+      </div>
+
+      <!-- Shown after beating a level's boss, if there is another level -->
+      <div id="levelScreen" class="screen hidden">
+        <div class="panel">
+          <h1 id="levelTitle"></h1>
+          <p class="stats"></p>
+          <p id="nextLevel"></p>
+          <p>You keep your perks and gun, and your hearts are refilled.</p>
+          <button id="nextLevelButton" class="button">CONTINUE</button>
         </div>
       </div>
 
@@ -70,7 +99,7 @@
           <h1>YOU DIED</h1>
           <canvas class="portrait" data-sprite="zombie"></canvas>
           <p id="loseWave"></p>
-          <p class="killCount"></p>
+          <p class="stats"></p>
           <div class="buttons">
             <button class="button playAgainButton">TRY AGAIN</button>
             <button class="button secondary menuButton">MAIN MENU</button>
